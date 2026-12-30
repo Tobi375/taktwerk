@@ -1,0 +1,2252 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Taktwerk</title>
+<meta name="description" content="Metronom mit Dirigent oder Pendel und Rhythmustrainer mit Noten. Läuft offline.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Taktwerk">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#E8ECF0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E141A" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Base: the status bar area at the top is kept free once, here; the tab bar handles the bottom edge itself. */
+html { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); color-scheme: light; -webkit-text-size-adjust: 100%; }
+body { margin: 0; padding: 0; font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+</style>
+<style>
+/* Layout: phone app — view content on top, sticky dock (tempo, transport, 3-tab menu) at the thumb */
+:root {
+  --bg: #E8ECF0;
+  --surface: #F7F9FB;
+  --line: #CBD3DC;
+  --idle: #B9C3CE;
+  --fg: #111A23;
+  --muted: #55626E;
+  --accent: #2443C4;
+  --accent-fg: #FFFFFF;
+  --beat: #2443C4;
+  --down: #E0951A;
+  --baton: #D3342B;
+  --danger: #C62828;
+  --ok: #1E8A45;
+  --danger-fg: #FFFFFF;
+  --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E141A; --surface: #17202A; --line: #2A3643; --idle: #34414F;
+    --fg: #E5EAF0; --muted: #8E9BA8; --accent: #7F9BFF; --accent-fg: #0A0F1E;
+    --beat: #7F9BFF; --down: #F2AE45; --baton: #FF6A5C; --danger: #FF6B60; --danger-fg: #0E141A; --ok: #4CD07D; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E141A; --surface: #17202A; --line: #2A3643; --idle: #34414F;
+  --fg: #E5EAF0; --muted: #8E9BA8; --accent: #7F9BFF; --accent-fg: #0A0F1E;
+  --beat: #7F9BFF; --down: #F2AE45; --baton: #FF6A5C; --danger: #FF6B60; --danger-fg: #0E141A; --ok: #4CD07D; color-scheme: dark;
+}
+
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 15px;
+  -webkit-tap-highlight-color: transparent;
+}
+.app {
+  max-width: 560px;
+  margin: 0 auto;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 14px 0;
+  box-sizing: border-box;
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.brand { font-family: var(--font-display); font-weight: 700; font-size: 20px; letter-spacing: -0.01em; }
+.view-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+
+main { display: flex; flex-direction: column; gap: 14px; }
+.view { display: flex; flex-direction: column; gap: 14px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; position: relative; }
+.label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+
+/* ---------- Dirigent ---------- */
+.stage { padding: 10px 14px 14px; }
+.mode-seg { max-width: 260px; margin: 2px auto 6px; }
+#conductor { display: block; width: 100%; height: clamp(210px, 38vh, 340px); }
+.icon-btn {
+  position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); cursor: pointer; display: grid; place-items: center;
+}
+.icon-btn svg, .tabbar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn[aria-expanded="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.beats { display: flex; gap: 6px; margin-top: 6px; }
+.beat {
+  flex: 1 1 0; min-width: 0; border: 0; background: none; padding: 0; cursor: pointer;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 5px; height: 76px;
+}
+.bar { width: 100%; border-radius: 5px; background: var(--idle); transform-origin: bottom; transition: background-color 60ms linear, height 140ms ease; }
+.beat[data-level="3"] .bar { height: 46px; background: color-mix(in srgb, var(--down) 38%, var(--idle)); }
+.beat[data-level="2"] .bar { height: 28px; }
+.beat[data-level="0"] .bar { height: 8px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--idle); }
+.beat.on[data-level="2"] .bar { background: var(--beat); }
+.beat.on[data-level="3"] .bar { background: var(--down); }
+.beat.on[data-level="0"] .bar { box-shadow: inset 0 0 0 1.5px var(--muted); }
+.beat.hit .bar { animation: hit 170ms ease-out; }
+@keyframes hit { from { transform: scaleY(1.1); filter: brightness(1.2); } to { transform: none; filter: none; } }
+.subs { display: flex; gap: 3px; height: 4px; }
+.subs i { flex: 1; border-radius: 2px; background: var(--line); }
+.subs i.on { background: var(--fg); }
+.num { font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.beat.on .num { color: var(--fg); }
+.meta { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 8px; }
+.sig { font-family: var(--font-display); font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.status { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hint { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+/* ---------- Settings rows ---------- */
+.settings { display: flex; flex-direction: column; gap: 14px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px 12px; flex-wrap: wrap; }
+.group { margin: 6px 0 -4px; font-family: var(--font-display); font-weight: 700; font-size: 17px; }
+.group:first-child { margin-top: 0; }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); font-size: 18px; cursor: pointer; }
+.stepper output { min-width: 44px; text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.seg { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; flex: 1 1 240px; max-width: 320px; }
+.seg button {
+  flex: 1; border: 0; background: none; border-radius: 7px; padding: 8px 4px; font-size: 13px; font-weight: 500;
+  cursor: pointer; color: var(--muted); white-space: nowrap;
+}
+.seg button[aria-checked="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); font-weight: 600; }
+.wide { flex: 1 1 200px; max-width: 320px; }
+input[type="range"] { accent-color: var(--accent); height: 28px; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
+.sw-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sw-title { font-weight: 600; }
+.sw-sub { font-size: 13px; color: var(--muted); }
+.switch {
+  appearance: none; -webkit-appearance: none; margin: 0; flex: none; cursor: pointer;
+  width: 46px; height: 28px; border-radius: 999px; background: var(--idle); position: relative; transition: background-color 150ms;
+}
+.switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); transition: transform 150ms;
+}
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(18px); }
+.foot { margin: 0; font-size: 13px; color: var(--muted); }
+.bk-text { margin: 0; font-size: 13.5px; color: var(--muted); }
+.bk-in { display: flex; flex-direction: column; gap: 10px; }
+.bk-ok { margin: 0; font-size: 14px; font-weight: 600; color: var(--ok); }
+.bk-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px; border: 1px solid var(--danger); border-radius: 12px; background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
+.bk-confirm p { margin: 0; flex: 1 1 100%; font-weight: 600; }
+.bk-confirm .btn-sec { flex: 1; }
+
+/* ---------- Taktstrich ---------- */
+.lib-note { margin: 6px 12px 4px; font-size: 12.5px; color: var(--muted); }
+.name-in {
+  flex: 1 1 200px; max-width: 320px; min-width: 0; font: 600 15px var(--font-body); color: var(--fg);
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+}
+.text-btn:disabled { opacity: 0.4; cursor: default; }
+.text-btn.danger { background: var(--danger); border-color: var(--danger); color: var(--danger-fg); }
+.page-h { margin: 2px 0 0; font: 700 28px/1.15 var(--font-display); letter-spacing: -0.01em; }
+.tv { display: flex; flex-direction: column; gap: 14px; }
+.list-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.btn-big {
+  flex: 1 1 auto; min-height: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 0 14px; border-radius: var(--radius); font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.btn-big.primary { border: 0; background: var(--accent); color: var(--accent-fg); }
+.btn-big.ghost { border: 1px solid var(--line); background: var(--surface); }
+.btn-big .ico { width: 22px; height: 22px; }
+.cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.rcard {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px 14px 14px 18px; cursor: pointer;
+}
+.rcard.is-cur { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.rc-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; }
+.rc-name { font: 700 20px/1.25 var(--font-display); overflow-wrap: anywhere; }
+.rc-meta { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rc-del {
+  width: 44px; height: 44px; border: 1px solid var(--line); background: var(--bg); border-radius: 12px;
+  color: var(--muted); display: grid; place-items: center; cursor: pointer;
+}
+.rc-del:hover, .rc-del[aria-expanded="true"] { color: var(--danger); border-color: var(--danger); }
+.rc-del svg, .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rc-prev { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 8px 0 10px; min-width: 0; }
+.rc-prev .mini { flex: 1; min-width: 0; height: 60px; }
+.rc-prev.is-empty { font-size: 14px; color: var(--muted); min-height: 36px; }
+.rc-more { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); }
+.rc-actions { grid-column: 1 / -1; display: flex; }
+.btn-sec {
+  min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px;
+  border: 1px solid var(--line); background: var(--bg); border-radius: 12px; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.rc-actions .btn-sec { flex: 1; }
+.btn-sec.danger { background: var(--danger); border-color: var(--danger); color: var(--danger-fg); }
+.rc-confirm { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); cursor: default; }
+.rc-confirm p { margin: 0; flex: 1 1 100%; font-weight: 600; color: var(--danger); }
+.rc-confirm .btn-sec { flex: 1; }
+.rc-empty { padding: 20px 4px; font-size: 15px; color: var(--muted); }
+.play-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.back-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 8px 8px 8px 0; font-size: 15px; font-weight: 600; color: var(--accent); cursor: pointer; }
+.transport.t3 { grid-template-columns: 1fr 1.6fr 1fr; }
+.tbtn {
+  height: 54px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-size: 12px; font-weight: 600; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+.tbtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#stopBtn svg { fill: currentColor; stroke: none; }
+.tbtn:active { background: var(--line); }
+.tbtn:disabled { opacity: 0.4; cursor: default; }
+.vol-warn {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface)); border: 1px solid var(--danger); font-size: 14px; font-weight: 600;
+}
+.vol-warn span { flex: 1 1 14em; }
+.vol-warn[hidden] { display: none; }
+.play-opts .chip { flex: 1 1 0; min-width: 0; padding: 8px 8px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.htick { fill: var(--line); }
+.htick.on { fill: var(--accent); }
+.count-badge.is-und { font-size: 44px; }
+.play-opts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.play-tools { display: flex; align-items: center; gap: 8px; }
+.snd-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px 0 10px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  border: 1.5px solid var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--surface)); color: var(--ok);
+}
+.snd-btn[aria-pressed="false"] { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); }
+.play-name { margin: 0 auto 0 0; font: 700 20px/1.25 var(--font-display); min-width: 0; overflow-wrap: anywhere; }
+.lib-note { margin: 0 4px; font-size: 12.5px; color: var(--muted); }
+.mini { display: block; width: 100%; height: 50px; }
+.lib-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.lib-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-meta { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lib-prev { display: flex; align-items: center; gap: 6px; min-height: 8px; }
+.mods { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.tb { stroke: var(--muted); stroke-width: 1.2; fill: none; }
+.tn { fill: var(--muted); font: 600 11px var(--font-body); text-anchor: middle; }
+.ai { display: flex; flex-direction: column; gap: 12px; }
+.ai-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ai-head .group { margin: 0; }
+.ai-step { display: flex; gap: 10px; align-items: flex-start; }
+.ai-step .n { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+.ai-step b { display: block; margin-bottom: 2px; }
+.ai-step p { margin: 0; font-size: 13.5px; color: var(--muted); }
+.code {
+  width: 100%; box-sizing: border-box; font: 13px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); resize: vertical;
+}
+.ai-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.btn-primary { border: 0; background: var(--accent); color: var(--accent-fg); border-radius: 999px; padding: 10px 18px; font-weight: 600; cursor: pointer; align-self: flex-start; }
+.note { font-size: 13px; color: var(--muted); }
+.ai-result { display: flex; flex-direction: column; gap: 8px; }
+.ai-prev { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 6px; display: flex; flex-direction: column; gap: 2px; }
+.msg-err { margin: 0; font-size: 13.5px; color: var(--danger); }
+.msg-warn { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
+/* iPhone zooms into any field with text below 16px when it gets focus and stays zoomed. */
+@media (pointer: coarse) {
+  input:not(#bpmIn), textarea, select { font-size: 16px !important; }
+}
+html { touch-action: manipulation; }
+html, body { overflow-x: hidden; overflow-x: clip; }
+.score-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.score-head .label { margin-right: auto; }
+.text-btn {
+  border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 7px 14px;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.text-btn[aria-expanded="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+#score { width: 100%; overflow: hidden; }
+#score svg { display: block; }
+.staff, .bl { stroke: var(--muted); stroke-width: 1.4; }
+.blk { fill: var(--muted); }
+.ts { fill: var(--fg); font: 700 17px var(--font-display); text-anchor: middle; }
+.tick { fill: var(--line); }
+.tick.on { fill: var(--fg); }
+.gf { fill: var(--fg); }
+.gs { stroke: var(--fg); fill: none; }
+.gs.go { fill: var(--surface); }
+.item { transition: opacity 120ms; }
+.item.active .gf { fill: var(--accent); }
+.item.active .gs { stroke: var(--accent); }
+.caret { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 3 3; }
+.ph { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
+.empty { fill: var(--muted); font-size: 13px; text-anchor: middle; }
+.count-badge {
+  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+  font: 700 72px/1 var(--font-display); color: var(--accent);
+  background: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: var(--radius);
+}
+.editor { display: flex; flex-direction: column; gap: 14px; }
+.palette { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.pal {
+  border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 8px 4px 10px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; touch-action: manipulation;
+}
+.pal:active { background: var(--line); }
+.pal:disabled { opacity: 0.35; cursor: not-allowed; }
+.pal svg { width: 36px; height: 66px; overflow: visible; }
+.pal span { font-size: 12px; font-weight: 600; }
+.edit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.edit-actions .text-btn { flex: 1 1 140px; }
+.text-btn.warn { border-color: var(--down); color: var(--fg); background: color-mix(in srgb, var(--down) 22%, var(--bg)); }
+
+/* ---------- Dock ---------- */
+.dock {
+  position: sticky; bottom: 0; margin-top: auto; z-index: 5;
+  display: flex; flex-direction: column; gap: 10px;
+  padding-top: 12px; background: var(--bg); border-top: 1px solid var(--line);
+}
+.tempo-row { display: flex; align-items: center; gap: 10px; }
+.step {
+  width: 48px; height: 48px; flex: none; border-radius: 50%; border: 1px solid var(--line);
+  background: var(--surface); font-size: 22px; font-weight: 500; cursor: pointer; touch-action: manipulation;
+  user-select: none; -webkit-user-select: none;
+}
+.step:active { background: var(--line); }
+.bpm-box { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; }
+#bpmIn {
+  width: 3.1ch; border: 0; background: transparent; color: var(--fg); padding: 0; border-radius: 8px;
+  font: 700 46px/1 var(--font-display); letter-spacing: -0.03em; text-align: right; font-variant-numeric: tabular-nums;
+}
+#bpmIn:focus { background: var(--surface); outline: 2px solid var(--accent); }
+.bpm-meta { display: flex; flex-direction: column; gap: 2px; }
+.unit { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: var(--muted); }
+.tempo-name { font-family: var(--font-display); font-style: italic; font-weight: 500; font-size: 16px; color: var(--muted); }
+#bpmRange { width: 100%; }
+.transport { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+.tap, .play {
+  height: 54px; border-radius: var(--radius); font-size: 16px; font-weight: 600; cursor: pointer;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+.tap { border: 1px solid var(--line); background: var(--surface); line-height: 1.15; }
+.tap:active { background: var(--line); }
+.tap small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+.play { border: 0; background: var(--accent); color: var(--accent-fg); display: flex; align-items: center; justify-content: center; gap: 10px; }
+.play svg { width: 18px; height: 18px; fill: currentColor; }
+.play.is-playing { background: var(--fg); color: var(--bg); }
+.tabbar {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+}
+.tabbar a {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px;
+  color: var(--muted); text-decoration: none; font-size: 12px; font-weight: 600; border-radius: 10px;
+}
+.tabbar a[aria-current="page"] { color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .beat.hit .bar { animation: none; }
+  .bar, .switch, .switch::after { transition: none; }
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 10; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">Taktwerk</div>
+    <span class="view-title" id="viewTitle">Dirigent</span>
+  </header>
+
+  <main>
+    <!-- Dirigent -->
+    <section class="view" id="view-dirigent">
+      <div class="panel stage">
+        <div class="seg mode-seg" id="dirModeSeg" role="radiogroup" aria-label="Ansicht">
+          <button role="radio" data-v="conductor">Dirigent</button>
+          <button role="radio" data-v="metronome">Metronom</button>
+        </div>
+        <canvas id="conductor" aria-label="Animierter Dirigent"></canvas>
+        <div class="beats" id="beats"></div>
+        <div class="meta">
+          <span class="sig" id="sig">4/4</span>
+          <span class="status" id="barNo">Bereit</span>
+        </div>
+      </div>
+      <div class="panel settings" id="dirSheet">
+        <div class="row">
+          <span class="label">Schläge pro Takt</span>
+          <div class="stepper">
+            <button id="beatsDown" aria-label="Weniger Schläge">−</button>
+            <output id="beatsOut">4</output>
+            <button id="beatsUp" aria-label="Mehr Schläge">+</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="label" id="subLabel">Unterteilung</span>
+          <div class="seg" id="subSeg" role="radiogroup" aria-labelledby="subLabel">
+            <button role="radio" data-v="1">Viertel</button>
+            <button role="radio" data-v="2">Achtel</button>
+            <button role="radio" data-v="3">Triolen</button>
+            <button role="radio" data-v="4">16tel</button>
+          </div>
+        </div>
+        <label class="switch-row" for="showPattern" id="patternRow">
+          <span class="sw-text"><span class="sw-title">Schlagfigur anzeigen</span><span class="sw-sub">Zeigt den Weg des Taktstocks mit Zählzeiten</span></span>
+          <input type="checkbox" class="switch" id="showPattern">
+        </label>
+        <p class="hint">Tippe unter dem Dirigenten auf einen Schlag, um ihn betont, normal oder stumm zu machen.</p>
+      </div>
+    </section>
+
+    <!-- Taktstrich -->
+    <section class="view" id="view-taktstrich" hidden>
+      <div class="tv" id="tvList">
+        <h2 class="page-h">Rhythmen</h2>
+        <div class="list-actions">
+          <button class="btn-big ghost" id="aiOpen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Mit KI erstellen</span></button>
+          <button class="btn-big primary" id="newBtn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Neuer Rhythmus</span></button>
+        </div>
+        <ul class="cards" id="libList"></ul>
+        <p class="lib-note" id="libNote"></p>
+      </div>
+      <div class="panel ai" id="aiPanel" hidden>
+        <div class="ai-head">
+          <button class="text-btn" id="aiBack">← Zurück</button>
+          <h2 class="group">Rhythmus mit KI erstellen</h2>
+        </div>
+        <div class="ai-step"><span class="n">1</span><div><b>Prompt kopieren</b><p>Füge ihn in ChatGPT, Claude oder eine andere KI ein. Sie fragt dich, was du üben willst, und gibt am Ende einen Code aus.</p></div></div>
+        <textarea class="code" id="aiPrompt" readonly rows="6" aria-label="Prompt für die KI"></textarea>
+        <div class="ai-row">
+          <button class="btn-primary" id="aiCopy">Prompt kopieren</button>
+          <span class="note" id="aiCopied" aria-live="polite"></span>
+        </div>
+        <div class="ai-step"><span class="n">2</span><div><b>Code einfügen</b><p>Kopiere den Codeblock aus der Antwort der KI und füge ihn hier ein. Du siehst sofort die Noten.</p></div></div>
+        <textarea class="code" id="aiCode" rows="6" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder='{ "name": "…", "takt": "4/4", "takte": [ … ] }' aria-label="Code von der KI"></textarea>
+        <div class="ai-result" id="aiResult" aria-live="polite"></div>
+        <button class="btn-primary" id="aiCreate" hidden>Rhythmus anlegen</button>
+      </div>
+      <div class="tv" id="tvPlay" hidden>
+      <div class="play-head">
+        <button class="back-btn" id="backBtn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Alle Rhythmen</span></button>
+        <div class="play-tools">
+          <button class="snd-btn" id="sndBtn" aria-pressed="true"></button>
+          <button class="text-btn" id="editBtn" aria-expanded="false" aria-controls="editor">Bearbeiten</button>
+        </div>
+      </div>
+      <div class="panel" id="scorePanel">
+        <div class="score-head">
+          <h2 class="play-name" id="curName">–</h2>
+          <span class="status" id="taktStatus">Bereit</span>
+        </div>
+        <div id="score"></div>
+        <div class="play-opts">
+          <button class="chip" id="countChip" aria-pressed="true"></button>
+          <button class="chip" id="eighthChip" aria-pressed="false"></button>
+        </div>
+        <div class="count-badge" id="countBadge" hidden></div>
+      </div>
+      <div class="panel editor" id="editor" hidden>
+        <div class="row">
+          <label class="label" for="rName">Name</label>
+          <input class="name-in" id="rName" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="row">
+          <span class="label" id="modeLabel">Einfügen als</span>
+          <div class="seg" id="modeSeg" role="radiogroup" aria-labelledby="modeLabel">
+            <button role="radio" data-v="note">Note</button>
+            <button role="radio" data-v="rest">Pause</button>
+          </div>
+        </div>
+        <div class="mods">
+          <button class="chip" id="dotBtn" aria-pressed="false">Punktiert</button>
+          <button class="chip" id="triBtn" aria-pressed="false">Triole</button>
+        </div>
+        <div class="palette" id="palette"></div>
+        <div class="row">
+          <span class="label" id="sigLabel">Taktart</span>
+          <div class="seg" id="sigSeg" role="radiogroup" aria-labelledby="sigLabel">
+            <button role="radio" data-v="2">2/4</button>
+            <button role="radio" data-v="3">3/4</button>
+            <button role="radio" data-v="4">4/4</button>
+          </div>
+        </div>
+        <div class="edit-actions">
+          <button class="text-btn" id="undoBtn">Letzte entfernen</button>
+          <button class="text-btn" id="clearBtn">Alles leeren</button>
+        </div>
+        <div class="ai-row">
+          <button class="text-btn" id="expBtn">Als Code kopieren</button>
+          <span class="note" id="expNote"></span>
+        </div>
+        <textarea class="code" id="expBox" readonly hidden rows="6" aria-label="Rhythmus als Code"></textarea>
+        <div class="edit-actions">
+          <button class="text-btn" id="dupBtn">Duplizieren</button>
+          <button class="text-btn" id="delBtn">Rhythmus löschen</button>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- Einstellungen -->
+    <section class="view" id="view-einstellungen" hidden>
+      <div class="panel settings">
+        <h2 class="group">Klang</h2>
+        <div class="row">
+          <span class="label" id="soundLabel">Schlag</span>
+          <div class="seg" id="soundSeg" role="radiogroup" aria-labelledby="soundLabel">
+            <button role="radio" data-v="wood">Holz</button>
+            <button role="radio" data-v="click">Klick</button>
+            <button role="radio" data-v="beep">Piep</button>
+          </div>
+        </div>
+        <div class="row">
+          <label class="label" for="vol">Lautstärke</label>
+          <input class="wide" type="range" id="vol" min="0" max="100" step="1" value="80">
+        </div>
+        <h2 class="group">Taktstrich</h2>
+        <label class="switch-row" for="countIn">
+          <span class="sw-text"><span class="sw-title">Einzählen</span><span class="sw-sub">Ein Takt Klicks, bevor der Rhythmus startet</span></span>
+          <input type="checkbox" class="switch" id="countIn">
+        </label>
+        <label class="switch-row" for="beatAudible">
+          <span class="sw-text"><span class="sw-title">Schlag hörbar</span><span class="sw-sub">Leiser Klick auf jeder Zählzeit</span></span>
+          <input type="checkbox" class="switch" id="beatAudible">
+        </label>
+        <label class="switch-row" for="notesAudible">
+          <span class="sw-text"><span class="sw-title">Noten hörbar</span><span class="sw-sub">Trommelschlag auf jeder Note, Pausen bleiben still</span></span>
+          <input type="checkbox" class="switch" id="notesAudible">
+        </label>
+      </div>
+      <div class="panel settings" id="backupPanel">
+        <h2 class="group">Sicherung</h2>
+        <p class="bk-text" id="bkIntro">Alle Rhythmen und Einstellungen als Text. Damit holst du deine Daten aus dem Claude-Artefakt herüber, ziehst auf ein neues Gerät um oder hebst eine Kopie auf, zum Beispiel in den Notizen.</p>
+        <div class="ai-row">
+          <button class="btn-sec" id="bkCopy">Sicherung kopieren</button>
+          <span class="note" id="bkNote" aria-live="polite"></span>
+        </div>
+        <textarea class="code" id="bkOut" readonly hidden rows="5" aria-label="Sicherung als Text"></textarea>
+        <div class="ai-row">
+          <button class="btn-sec" id="bkPaste" aria-expanded="false" aria-controls="bkIn">Sicherung einfügen</button>
+        </div>
+        <div class="bk-in" id="bkIn" hidden>
+          <textarea class="code" id="bkText" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder='{ "app": "taktwerk", … }' aria-label="Sicherung hier einfügen"></textarea>
+          <div id="bkCheck" aria-live="polite"></div>
+          <div class="bk-confirm" id="bkConfirm" hidden>
+            <p id="bkQuestion"></p>
+            <button class="btn-sec" id="bkCancel">Abbrechen</button>
+            <button class="btn-sec danger" id="bkRestore">Wiederherstellen</button>
+          </div>
+        </div>
+      </div>
+      <p class="foot">Die App läuft auch ohne Internet. Wechselst du in eine andere App oder sperrst das iPhone, hält Taktwerk an; tippe danach auf Start oder Weiter.</p>
+    </section>
+  </main>
+
+  <div class="dock">
+    <div id="tempoBlock">
+      <div class="tempo-row">
+        <button class="step" id="bpmDown" aria-label="Langsamer">−</button>
+        <div class="bpm-box">
+          <input id="bpmIn" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="96" aria-label="Tempo in BPM">
+          <span class="bpm-meta"><span class="unit">BPM</span><span class="tempo-name" id="tempoName">Andante</span></span>
+        </div>
+        <button class="step" id="bpmUp" aria-label="Schneller">+</button>
+      </div>
+      <input type="range" id="bpmRange" min="20" max="300" step="1" value="96" aria-label="Tempo-Regler">
+    </div>
+    <div class="vol-warn" id="volWarn" hidden>
+      <span>Die Lautstärke steht auf 0 %, deshalb hörst du nichts.</span>
+      <button class="btn-sec" id="volFix">Auf 80 % stellen</button>
+    </div>
+    <div class="transport t3" id="transportT" hidden>
+      <button class="tbtn" id="restartBtn" aria-label="Von vorne starten">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg><span>Neustart</span>
+      </button>
+      <button class="play" id="pauseBtn">
+        <svg viewBox="0 0 24 24" id="pauseIcon" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+        <span id="pauseLabel">Start</span>
+      </button>
+      <button class="tbtn" id="stopBtn" aria-label="Stopp" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg><span>Stopp</span>
+      </button>
+    </div>
+    <div class="transport" id="transport">
+      <button class="tap" id="tap">Tap<small>Tempo tippen</small></button>
+      <button class="play" id="play" aria-pressed="false">
+        <svg viewBox="0 0 24 24" id="playIcon" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+        <span id="playLabel">Start</span>
+      </button>
+    </div>
+    <nav class="tabbar" aria-label="Menü">
+      <a href="#dirigent" data-view="dirigent">
+        <svg viewBox="0 0 24 24"><circle cx="10" cy="5" r="2.5"/><path d="M5 21v-6a5 5 0 0 1 10 0v6"/><path d="M14 11l6-7"/></svg>Dirigent
+      </a>
+      <a href="#taktstrich" data-view="taktstrich">
+        <svg viewBox="0 0 24 24"><path d="M2 14h20"/><path d="M15 4v16"/><ellipse cx="7" cy="14" rx="2.6" ry="1.9" fill="currentColor"/><path d="M9.5 14V5"/></svg>Taktstrich
+      </a>
+      <a href="#einstellungen" data-view="einstellungen">
+        <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Einstellungen
+      </a>
+    </nav>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const KEY = "taktwerk.einstellungen.v1"; // unique on tobi375.github.io (Tagwerk uses tagwerk.app.v1)
+  const MAXB = 8; // max bars in a rhythm
+
+  // ---------- Note values ----------
+  // Durations in ticks; one quarter beat = 12 ticks, so eighths, sixteenths, dots and triplets are all whole numbers.
+  const TPB = 12;
+  const NOTE_NAMES = { 1: "Ganze", 2: "Halbe", 4: "Viertel", 8: "Achtel", 16: "Sechzehntel" };
+  const dur = (it) => (48 / it.n) * (it.dot ? 1.5 : 1) * (it.tri ? 2 / 3 : 1);
+  function validItem(it) {
+    if (![1, 2, 4, 8, 16].includes(it.n)) return false;
+    if (it.dot && it.tri) return false;
+    if (it.n === 1 && (it.tri || it.dot)) return false;
+    if (it.n === 16 && it.dot) return false;
+    return Number.isInteger(dur(it));
+  }
+  function cleanItem(it) {
+    if (!it || typeof it !== "object") return null;
+    let n = +it.n;
+    if (!n && it.d) n = { 4: 1, 2: 2, 1: 4 }[+it.d]; // older format stored beats
+    const o = { n, dot: it.dot ? 1 : 0, tri: it.tri ? 1 : 0, r: it.r ? 1 : 0 };
+    return validItem(o) ? o : null;
+  }
+  function fillRests(rem) {
+    const opts = [[48, 1, 0], [24, 2, 0], [12, 4, 0], [6, 8, 0], [3, 16, 0], [8, 4, 1], [4, 8, 1], [2, 16, 1]];
+    const out = [];
+    let guard = 0;
+    while (rem > 0 && guard++ < 60) {
+      const o = opts.find(([v]) => v <= rem && (rem - v === 0 || rem - v >= 2));
+      if (!o) break;
+      out.push({ n: o[1], dot: 0, tri: o[2], r: 1 });
+      rem -= o[0];
+    }
+    return out;
+  }
+  // Fit items into bars; an item that would cross a bar line gets the bar filled with rests first.
+  function reflow(items, sig) {
+    const barT = sig * TPB, out = [];
+    let acc = 0;
+    for (const it of items) {
+      const d = dur(it);
+      if (d > barT) continue;
+      const rem = barT - (acc % barT);
+      if (d > rem) { out.push(...fillRests(rem)); acc += rem; }
+      if (acc + d > MAXB * barT) break;
+      out.push(it); acc += d;
+    }
+    return out;
+  }
+
+  // ---------- State ----------
+  const DEF = {
+    bpm: 96, beats: 4, sub: 1, levels: [3, 2, 2, 2], sound: "wood", vol: 80, showPattern: true, dirMode: "conductor",
+    countIn: true, beatAudible: true, notesAudible: true, taktSound: true, eighthClick: false,
+    rhythm: { sig: 4, items: [
+      { n: 4 }, { n: 4 }, { n: 8 }, { n: 8 }, { n: 4 },
+      { n: 8 }, { n: 8 }, { n: 4, r: 1 }, { n: 4, dot: 1 }, { n: 8 },
+      { n: 8, tri: 1 }, { n: 8, tri: 1 }, { n: 8, tri: 1 }, { n: 4 }, { n: 16 }, { n: 16 }, { n: 16 }, { n: 16 }, { n: 4 },
+      { n: 2 }, { n: 2, r: 1 }
+    ] }
+  };
+  const state = JSON.parse(JSON.stringify(DEF));
+  let hadV2 = false;
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (s && typeof s === "object") {
+      const { rhythm, ...rest } = s;
+      Object.assign(state, rest);
+      if (rhythm && typeof rhythm === "object") { state.rhythm = Object.assign({}, DEF.rhythm, rhythm); hadV2 = true; }
+    }
+  } catch (e) {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+
+  state.bpm = clamp(Math.round(+state.bpm) || 96, 20, 300);
+  state.beats = clamp((+state.beats | 0) || 4, 1, 12);
+  state.sub = clamp((+state.sub | 0) || 1, 1, 4);
+  state.vol = Number.isFinite(+state.vol) ? clamp(+state.vol, 0, 100) : 80;
+  if (!["wood", "click", "beep"].includes(state.sound)) state.sound = "wood";
+  ["showPattern", "countIn", "beatAudible", "notesAudible"].forEach((k) => { state[k] = !!state[k]; });
+  state.taktSound = state.taktSound !== false;
+  if (!["conductor", "metronome"].includes(state.dirMode)) state.dirMode = "conductor";
+  state.eighthClick = !!state.eighthClick;
+  {
+    const R = state.rhythm;
+    R.sig = [2, 3, 4].includes(+R.sig) ? +R.sig : 4;
+    R.items = reflow(Array.isArray(R.items) ? R.items.map(cleanItem).filter(Boolean) : [], R.sig);
+  }
+  syncLevels();
+
+  function syncLevels() {
+    const l = Array.isArray(state.levels) ? state.levels.slice(0, state.beats).map((v) => [0, 2, 3].includes(v) ? v : 2) : [];
+    while (l.length < state.beats) l.push(l.length === 0 ? 3 : 2);
+    state.levels = l;
+  }
+
+
+  // ---------- Rhythm library ----------
+  // Offline app: rhythms and settings stay on this device (localStorage). Backups move them elsewhere.
+  const LIB_KEY = "taktwerk.rhythmen.v1";
+  const EMPTY = { sig: 4, items: [] };
+  let lib = [], curId = null, deletedIds = [];
+  let storeMode = "local"; // "loading" | "cloud" | "local"
+  let col = null, cloudReady = false;
+  const newId = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  function cleanRhythm(o, id) {
+    if (!o || typeof o !== "object") return null;
+    const rid = String(id || o.id || "");
+    if (!/^[A-Za-z0-9_-]{1,60}$/.test(rid)) return null;
+    const sig = [2, 3, 4].includes(+o.sig) ? +o.sig : 4;
+    const items = reflow(Array.isArray(o.items) ? o.items.map(cleanItem).filter(Boolean) : [], sig);
+    return {
+      id: rid, name: String(o.name || "Ohne Namen").slice(0, 40), sig, items,
+      created: +o.created || Date.now(), updated: +o.updated || 0,
+      unsynced: !!o.unsynced, example: !!o.example
+    };
+  }
+  const cur = () => lib.find((r) => r.id === curId) || null;
+  const rh = () => cur() || EMPTY;
+  const sortLib = () => lib.sort((a, b) => a.created - b.created);
+  function saveLocalLib() {
+    try { localStorage.setItem(LIB_KEY, JSON.stringify({ list: lib, cur: curId, deleted: deletedIds })); } catch (e) {}
+  }
+  (function loadLocalLib() {
+    try {
+      const o = JSON.parse(localStorage.getItem(LIB_KEY) || "null");
+      if (o && Array.isArray(o.list)) {
+        lib = o.list.map((r) => cleanRhythm(r)).filter(Boolean);
+        curId = typeof o.cur === "string" ? o.cur : null;
+        deletedIds = Array.isArray(o.deleted) ? o.deleted.filter((x) => typeof x === "string") : [];
+      }
+    } catch (e) {}
+    if (!lib.length && !deletedIds.length) {
+      const r = cleanRhythm({ name: hadV2 ? "Mein Rhythmus" : "Beispiel", sig: state.rhythm.sig, items: state.rhythm.items }, newId());
+      if (hadV2) r.unsynced = true; else r.example = true;
+      lib = [r]; curId = r.id;
+    }
+    sortLib();
+    if (!cur() && lib.length) curId = lib[0].id;
+    delete state.rhythm;
+    saveLocalLib();
+  })();
+
+  function scheduleCloud() {} // no account storage in the offline app
+  function persist(r) {
+    r.updated = Date.now(); r.example = false;
+    saveLocalLib();
+  }
+  function removeRhythm(id) {
+    lib = lib.filter((r) => r.id !== id);
+    if (curId === id) curId = lib.length ? lib[0].id : null;
+    saveLocalLib();
+  }
+
+  // ---------- Bar models ----------
+  // A bar is {length (in beats), events:[{pos, level, kind, ...}]}. Level: 0 stumm, 1 Unterteilung, 2 normal, 3 betont.
+  let metroBar = buildMetroBar();
+  function buildMetroBar() {
+    const events = [];
+    const n = state.sub;
+    for (let b = 0; b < state.beats; b++) {
+      for (let s = 0; s < n; s++) events.push({ pos: b + s / n, level: s === 0 ? state.levels[b] : 1, kind: "tick", beat: b, sub: s });
+    }
+    return { length: state.beats, events };
+  }
+  const metroSource = { bar: () => metroBar };
+
+  const totalT = () => rh().items.reduce((a, it) => a + dur(it), 0);
+  const rhythmBars = () => Math.max(1, Math.ceil(totalT() / (rh().sig * TPB)));
+  let rhythmBar = null, introBar = null, countInActive = false;
+  function buildRhythm() {
+    const R = rh(), sig = R.sig, len = rhythmBars() * sig;
+    const ev = [];
+    // Levels are getters, so the sound switches take effect while the rhythm keeps playing.
+    for (let k = 0; k < len; k++) {
+      ev.push({ pos: k, kind: "tick", beat: k, soft: true, get level() { return state.beatAudible ? (k % sig === 0 ? 3 : 2) : 0; } });
+      ev.push({ pos: k + 0.5, kind: "sub", beat: k, soft: true, get level() { return state.eighthClick ? 1 : 0; } });
+    }
+    let acc = 0;
+    R.items.forEach((it, i) => { ev.push({ pos: acc / TPB, kind: "note", item: i, get level() { return !it.r && state.notesAudible ? 3 : 0; } }); acc += dur(it); });
+    ev.sort((a, b) => a.pos - b.pos || (a.kind === "note") - (b.kind === "note"));
+    rhythmBar = { length: len, events: ev };
+    const iv = [];
+    for (let k = 0; k < sig; k++) {
+      iv.push({ pos: k, kind: "tick", beat: k, intro: true, level: k === 0 ? 3 : 2 });
+      iv.push({ pos: k + 0.5, kind: "sub", beat: k, intro: true, get level() { return state.eighthClick ? 1 : 0; } });
+    }
+    introBar = { length: sig, events: iv };
+  }
+  buildRhythm();
+  const rhythmSource = { bar: (n) => (n === 0 && countInActive ? introBar : rhythmBar) };
+
+  // ---------- Audio engine ----------
+  const Engine = (() => {
+    let ctx = null, master = null, muteNode = null, noise = null, timer = null, src = null, silentEl = null;
+    // On iPhone, web audio counts as "ambient" sound and the silent switch mutes it. A metronome must be heard,
+    // so ask for the "playback" category; older iOS gets there through a silent looping media element.
+    function silentWav() {
+      const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+      const w = (o, t) => [...t].forEach((ch, i) => (b[o + i] = ch.charCodeAt(0)));
+      w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt ");
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+      w(36, "data"); v.setUint32(40, n, true); b.fill(128, 44);
+      let bin = ""; b.forEach((x) => (bin += String.fromCharCode(x)));
+      return "data:audio/wav;base64," + btoa(bin);
+    }
+    function forcePlayback() {
+      try { if (navigator.audioSession) { navigator.audioSession.type = "playback"; return; } } catch (e) {}
+      try {
+        if (!silentEl) { silentEl = new Audio(silentWav()); silentEl.loop = true; silentEl.setAttribute("playsinline", ""); }
+        const p = silentEl.play(); if (p && p.catch) p.catch(() => {});
+      } catch (e) {}
+    }
+    let nextTime = 0, idx = 0, loop = 0, playing = false, paused = false;
+    let sources = []; // sounds already handed to the audio clock, so pause and stop can cancel them
+    const track = (node, t) => sources.push({ node, t });
+    function cancelFuture() {
+      const now = ctx ? ctx.currentTime : 0;
+      sources.forEach((x) => { if (x.t > now) { try { x.node.stop(0); } catch (e) {} } });
+      sources = [];
+    }
+    const queue = [];
+
+    function ensure() {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        ctx = new AC();
+        master = ctx.createGain();
+        muteNode = ctx.createGain();
+        master.connect(muteNode); muteNode.connect(ctx.destination);
+        const len = Math.floor(ctx.sampleRate * 0.2);
+        noise = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = noise.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      setVolume(state.vol);
+      forcePlayback();
+      if (ctx.state !== "running") { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+      // Unlock: play one silent sample straight inside the tap.
+      try { const b = ctx.createBufferSource(); b.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); b.connect(ctx.destination); b.start(0); } catch (e) {}
+    }
+    function setVolume(v) { if (master) master.gain.value = Math.pow(v / 100, 1.6); }
+
+    const VOICES = {
+      wood:  { type: "sine",     f: [0, 760, 1000, 1420], dur: 0.06,  drop: 1.6, peak: [0, 0.45, 0.8, 1.0] },
+      click: { type: "square",   f: [0, 900, 1250, 1900], dur: 0.028, drop: 1,   peak: [0, 0.16, 0.32, 0.45] },
+      beep:  { type: "triangle", f: [0, 660, 880, 1320],  dur: 0.09,  drop: 1,   peak: [0, 0.4, 0.75, 1.0] }
+    };
+    function tone(level, t, scale) {
+      const v = VOICES[state.sound] || VOICES.wood;
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = v.type;
+      const f = v.f[level];
+      osc.frequency.setValueAtTime(f * v.drop, t);
+      if (v.drop !== 1) osc.frequency.exponentialRampToValueAtTime(f, t + 0.012);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(v.peak[level] * scale, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + v.dur);
+      osc.connect(g); g.connect(master);
+      osc.start(t); osc.stop(t + v.dur + 0.02); track(osc, t);
+    }
+    // Drum-like hit for rhythm notes: filtered noise plus a short low thump
+    function drum(t) {
+      const n = ctx.createBufferSource(); n.buffer = noise;
+      const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 2400; bp.Q.value = 0.8;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.85, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      n.connect(bp); bp.connect(g); g.connect(master); n.start(t); n.stop(t + 0.11); track(n, t);
+      const o = ctx.createOscillator(), g2 = ctx.createGain();
+      o.type = "sine"; o.frequency.setValueAtTime(320, t); o.frequency.exponentialRampToValueAtTime(170, t + 0.09);
+      g2.gain.setValueAtTime(0.0001, t); g2.gain.linearRampToValueAtTime(0.75, t + 0.003); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+      o.connect(g2); g2.connect(master); o.start(t); o.stop(t + 0.15); track(o, t);
+    }
+
+    function schedule() {
+      const ahead = document.hidden ? 1.5 : 0.12;
+      let guard = 0;
+      if (sources.length > 64) sources = sources.filter((x) => x.t > ctx.currentTime - 0.5);
+      let skipped = 0;
+      while (nextTime < ctx.currentTime + ahead) {
+        // Times come from the audio clock. If it ran on while the app was asleep, missed events are skipped
+        // silently instead of all sounding at once.
+        const late = nextTime < ctx.currentTime - 0.05;
+        if (late ? skipped++ > 20000 : guard++ >= 400) break;
+        let bar = src.bar(loop);
+        if (idx >= bar.events.length) { idx = 0; loop++; bar = src.bar(loop); }
+        const ev = bar.events[idx];
+        const lvl = ev.level;
+        if (!late && lvl > 0) { if (ev.kind === "note") drum(nextTime); else tone(lvl, nextTime, ev.kind === "sub" ? 0.5 : ev.soft ? 0.55 : 1); }
+        if (!late) queue.push({ time: nextTime, ev, loop, idx });
+        const nxt = bar.events[idx + 1];
+        const d = nxt ? nxt.pos - ev.pos : bar.length - ev.pos + src.bar(loop + 1).events[0].pos;
+        nextTime += Math.max(0, d) * 60 / state.bpm;
+        idx++;
+      }
+    }
+    function start(source, lead) {
+      ensure();
+      src = source; idx = 0; loop = 0; queue.length = 0; paused = false;
+      nextTime = ctx.currentTime + lead;
+      const first = nextTime;
+      playing = true;
+      schedule();
+      timer = setInterval(schedule, 25);
+      return first;
+    }
+    function stop() {
+      playing = false; paused = false; clearInterval(timer); timer = null; queue.length = 0;
+      cancelFuture();
+      try { if (silentEl) silentEl.pause(); } catch (e) {}
+    }
+    // Pause keeps the position: the next unplayed event becomes the resume point.
+    function pause() {
+      if (!playing || paused) return;
+      clearInterval(timer); timer = null;
+      cancelFuture();
+      const now = ctx.currentTime;
+      const next = queue.find((q) => q.time > now);
+      if (next) { idx = next.idx; loop = next.loop; nextTime = next.time; }
+      queue.length = 0;
+      paused = true;
+    }
+    // Returns how far the timeline moved, so the playhead can shift with it.
+    function resume() {
+      if (!paused) return 0;
+      ensure();
+      const t = ctx.currentTime + 0.08, shift = t - nextTime;
+      nextTime = t; paused = false;
+      schedule();
+      timer = setInterval(schedule, 25);
+      return shift;
+    }
+    function setMuted(m) {
+      if (!muteNode) return;
+      muteNode.gain.cancelScheduledValues(ctx.currentTime);
+      muteNode.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.01);
+    }
+    function due() {
+      const out = [];
+      if (!ctx) return out;
+      const now = ctx.currentTime;
+      while (queue.length && queue[0].time <= now) out.push(queue.shift());
+      return out;
+    }
+    return { start, stop, pause, resume, due, setVolume, setMuted, now: () => (ctx ? ctx.currentTime : 0), get playing() { return playing; }, get paused() { return paused; } };
+  })();
+
+  // ---------- Views / menu ----------
+  const VIEWS = { dirigent: "Dirigent", taktstrich: "Taktstrich", einstellungen: "Einstellungen" };
+  let view = "dirigent";
+  function showView(v) {
+    if (!VIEWS[v]) v = "dirigent";
+    if (Engine.playing && v !== view) stop();
+    view = v;
+    Object.keys(VIEWS).forEach((k) => { $("view-" + k).hidden = k !== v; });
+    document.querySelectorAll(".tabbar a").forEach((a) => {
+      if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    $("viewTitle").textContent = VIEWS[v];
+    if (v === "dirigent") { sizeCanvas(); drawConductor(0); }
+    if (v === "taktstrich") setTView("list");
+    updateDock();
+  }
+  // Tempo and Start only show where something can play.
+  function updateDock() {
+    const off = view === "einstellungen" || (view === "taktstrich" && tview !== "play");
+    $("tempoBlock").hidden = off;
+    $("transport").hidden = off || view === "taktstrich";
+    $("transportT").hidden = off || view !== "taktstrich";
+    $("volWarn").hidden = off || state.vol > 0;
+  }
+  // Tapping the Taktstrich tab again goes back to the rhythm list.
+  document.querySelectorAll(".tabbar a").forEach((a) => a.addEventListener("click", (e) => {
+    if (a.dataset.view === view) { e.preventDefault(); if (view === "taktstrich") setTView("list"); }
+  }));
+  window.addEventListener("hashchange", () => showView(location.hash.slice(1)));
+
+  // ---------- Tempo ----------
+  const TEMPI = [
+    [40, "Grave"], [60, "Largo"], [66, "Larghetto"], [76, "Adagio"], [108, "Andante"],
+    [120, "Moderato"], [156, "Allegro"], [176, "Vivace"], [200, "Presto"], [Infinity, "Prestissimo"]
+  ];
+  const tempoName = (b) => TEMPI.find(([max]) => b < max)[1];
+  function setBpm(v) {
+    state.bpm = clamp(Math.round(v) || state.bpm, 20, 300);
+    if (document.activeElement !== $("bpmIn")) $("bpmIn").value = state.bpm;
+    $("bpmRange").value = state.bpm;
+    $("tempoName").textContent = tempoName(state.bpm);
+    save();
+    if (typeof drawConductor === "function" && view === "dirigent" && !Engine.playing && state.dirMode === "metronome") drawConductor(0);
+  }
+  const bpmIn = $("bpmIn");
+  bpmIn.addEventListener("focus", () => bpmIn.select());
+  bpmIn.addEventListener("input", () => { bpmIn.value = bpmIn.value.replace(/\D/g, ""); });
+  const commitBpm = () => { const v = parseInt(bpmIn.value, 10); if (v) setBpm(v); bpmIn.value = state.bpm; };
+  bpmIn.addEventListener("change", commitBpm);
+  bpmIn.addEventListener("blur", commitBpm);
+  bpmIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { commitBpm(); bpmIn.blur(); } });
+
+  function holdRepeat(el, fn) {
+    let t1 = null, t2 = null;
+    const end = () => { clearTimeout(t1); clearInterval(t2); t1 = t2 = null; };
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      fn();
+      t1 = setTimeout(() => { t2 = setInterval(fn, 70); }, 380);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => el.addEventListener(ev, end));
+    el.addEventListener("click", (e) => { if (e.detail === 0) fn(); });
+  }
+  holdRepeat($("bpmDown"), () => setBpm(state.bpm - 1));
+  holdRepeat($("bpmUp"), () => setBpm(state.bpm + 1));
+  $("bpmRange").addEventListener("input", (e) => setBpm(+e.target.value));
+
+  let taps = [];
+  $("tap").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const now = performance.now();
+    if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
+    taps.push(now);
+    if (taps.length > 6) taps.shift();
+    if (taps.length >= 2) setBpm(60000 / ((taps[taps.length - 1] - taps[0]) / (taps.length - 1)));
+  });
+
+  // ---------- Segments & switches ----------
+  function setSeg(segId, value) {
+    $(segId).querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === String(value))));
+  }
+  function onSeg(segId, fn) {
+    $(segId).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) fn(b.dataset.v); });
+  }
+  function renderCountChip() {
+    const c = $("countChip"), n = (cur() || rh()).sig;
+    c.setAttribute("aria-pressed", String(state.countIn));
+    c.textContent = state.countIn ? `✓ ${n} Viertel einzählen` : `Einzählen aus`;
+  }
+  function renderEighthChip() {
+    const c = $("eighthChip");
+    c.setAttribute("aria-pressed", String(state.eighthClick));
+    c.textContent = state.eighthClick ? "✓ Und-Schläge hörbar" : "Und-Schläge aus";
+    c.setAttribute("aria-label", state.eighthClick ? "Klick auf die Und-Zählzeiten an, tippen zum Ausschalten" : "Klick auf die Und-Zählzeiten aus, tippen zum Einschalten");
+  }
+  $("eighthChip").addEventListener("click", () => {
+    state.eighthClick = !state.eighthClick; save(); renderEighthChip();
+    const ph = phEl && phEl.getAttribute("visibility") === "visible" ? [phEl.getAttribute("x1"), phEl.getAttribute("y1"), phEl.getAttribute("x2"), phEl.getAttribute("y2")] : null;
+    renderScore();
+    if (ph && phEl) { ["x1", "y1", "x2", "y2"].forEach((a, i) => phEl.setAttribute(a, ph[i])); phEl.setAttribute("visibility", "visible"); }
+  });
+  $("countChip").addEventListener("click", () => {
+    state.countIn = !state.countIn; $("countIn").checked = state.countIn; save(); renderCountChip();
+  });
+  [["countIn"], ["beatAudible"], ["notesAudible"], ["showPattern"]].forEach(([k]) => {
+    const el = $(k);
+    el.checked = state[k];
+    el.addEventListener("change", () => {
+      state[k] = el.checked; save();
+      if (k === "countIn") renderCountChip();
+      if (k === "beatAudible" || k === "notesAudible") buildRhythm();
+      if (k === "showPattern") drawConductor(Engine.now());
+    });
+  });
+  onSeg("soundSeg", (v) => { state.sound = v; setSeg("soundSeg", v); save(); });
+  $("vol").value = state.vol;
+  $("vol").addEventListener("input", (e) => { state.vol = +e.target.value; Engine.setVolume(state.vol); save(); updateDock(); });
+  $("volFix").addEventListener("click", () => { state.vol = 80; $("vol").value = 80; Engine.setVolume(80); save(); updateDock(); });
+
+  // ---------- Dirigent: beat bars ----------
+  const beatsEl = $("beats");
+  let beatEls = [], litBeat = null, litDot = null;
+  function renderBeats() {
+    beatsEl.innerHTML = "";
+    beatEls = [];
+    const names = { 3: "betont", 2: "normal", 0: "stumm" };
+    for (let b = 0; b < state.beats; b++) {
+      const btn = document.createElement("button");
+      btn.className = "beat";
+      btn.dataset.level = state.levels[b];
+      btn.setAttribute("aria-label", `Schlag ${b + 1}, ${names[state.levels[b]]}`);
+      const bar = document.createElement("div"); bar.className = "bar";
+      const subs = document.createElement("div"); subs.className = "subs";
+      for (let s = 0; s < state.sub; s++) subs.appendChild(document.createElement("i"));
+      const num = document.createElement("span"); num.className = "num"; num.textContent = b + 1;
+      btn.append(bar, subs, num);
+      btn.addEventListener("click", () => {
+        state.levels[b] = { 3: 2, 2: 0, 0: 3 }[state.levels[b]] ?? 2;
+        btn.dataset.level = state.levels[b];
+        btn.setAttribute("aria-label", `Schlag ${b + 1}, ${names[state.levels[b]]}`);
+        metroBar = buildMetroBar(); save();
+      });
+      beatsEl.appendChild(btn);
+      beatEls.push({ btn, dots: [...subs.children] });
+    }
+    $("sig").textContent = `${state.beats}/4`;
+    $("beatsOut").textContent = state.beats;
+    litBeat = litDot = null;
+  }
+  function setBeats(n) {
+    state.beats = clamp(n, 1, 12);
+    syncLevels(); metroBar = buildMetroBar(); renderBeats(); save();
+    if (!Engine.playing) drawConductor(0);
+  }
+  $("beatsDown").addEventListener("click", () => setBeats(state.beats - 1));
+  $("beatsUp").addEventListener("click", () => setBeats(state.beats + 1));
+  onSeg("subSeg", (v) => { state.sub = +v; setSeg("subSeg", v); metroBar = buildMetroBar(); renderBeats(); save(); });
+
+  // ---------- Dirigent: canvas ----------
+  const cv = $("conductor"), c = cv.getContext("2d");
+  let CW = 0, CH = 0;
+  const colors = {};
+  function readColors() {
+    const cs = getComputedStyle(document.documentElement);
+    ["fg", "muted", "line", "accent", "beat", "down", "surface", "idle", "baton"].forEach((k) => { colors[k] = cs.getPropertyValue("--" + k).trim(); });
+  }
+  function sizeCanvas() {
+    const r = cv.getBoundingClientRect();
+    if (!r.width) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    CW = r.width; CH = r.height;
+    cv.width = Math.round(CW * dpr); cv.height = Math.round(CH * dpr);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  // Beat points in pattern space, seen from behind the conductor (his left = screen left).
+  // Beats sit at the upper turning points; between them the hand swings down through a U-shaped arc.
+  // Beat 1 sits high and out to the left, the others alternate right / left. The baton tip draws this path.
+  const P_ONE = [-0.58, -0.42], P_LEFT = [-0.85, 0], P_RIGHT = [0.8, 0];
+  function patternPts(n) {
+    const pts = [P_ONE];
+    for (let b = 1; b < n; b++) pts.push(b % 2 ? P_RIGHT : P_LEFT);
+    return pts;
+  }
+  // Fast through the bottom, slowing into each turning point, with a little drive left so it never stalls.
+  const easeSwing = (p) => 0.78 * (0.5 - 0.5 * Math.cos(Math.PI * p)) + 0.22 * p;
+  function patternPos(b, p, pts) {
+    const n = pts.length, a = pts[b % n], z = pts[(b + 1) % n];
+    const e = easeSwing(p);
+    return [a[0] + (z[0] - a[0]) * e, a[1] + (z[1] - a[1]) * e + 0.5 * Math.sin(Math.PI * e)];
+  }
+  function geo() {
+    const U = Math.min(CH, CW * 0.95);
+    const cx = CW / 2, shY = CH - 0.22 * U;
+    return { U, cx, shY, px: cx + 0.04 * U, sx: 0.32 * U, py: shY - 0.4 * U, sy: 0.3 * U };
+  }
+  // Arm: the elbow sits beside the shoulder-hand line, out and down. Far reaches keep the arm almost straight,
+  // close positions bend it more, so it never flips into odd angles.
+  let armSide = null;
+  function ik(S, T, L1, L2, U) {
+    const dx = T[0] - S[0], dy = T[1] - S[1], d = Math.max(Math.hypot(dx, dy), 0.001);
+    const half = (L1 + L2) / 2;
+    const k = clamp((0.42 * U - d) / (0.24 * U), 0, 1); // 0 far .. 1 close
+    const bend = Math.sqrt(Math.max(0, half * half - (d / 2) * (d / 2))) * (0.3 + 0.7 * k);
+    const nx = -dy / d, ny = dx / d;
+    const pref = (sg) => sg * (nx + ny);
+    let side = pref(1) >= pref(-1) ? 1 : -1;
+    if (armSide !== null && side !== armSide && Math.abs(nx + ny) < 0.35) side = armSide;
+    armSide = side;
+    return { E: [S[0] + dx / 2 + side * nx * bend, S[1] + dy / 2 + side * ny * bend], H: [T[0], T[1]] };
+  }
+  function strokeOutlined(pathFn, width, color) {
+    c.lineCap = "round"; c.lineJoin = "round";
+    c.strokeStyle = colors.surface; c.lineWidth = width + 4; c.beginPath(); pathFn(); c.stroke();
+    c.strokeStyle = color || colors.fg; c.lineWidth = width; c.beginPath(); pathFn(); c.stroke();
+  }
+  let conductAnchor = null, startTime = 0;
+  // ---------- Classic pendulum metronome ----------
+  // The arm reaches one end on every beat; the sliding weight sits higher for slow tempi, as on a real one.
+  let swingCount = 0;
+  const MARKS = [40, 60, 80, 100, 120, 160, 208];
+  function drawMetronome(now) {
+    const U = Math.min(CH * 1.02, CW * 0.95), cx = CW / 2;
+    const baseY = CH - 0.03 * U, topY = baseY - 0.9 * U;
+    const bw = 0.6 * U, tw = 0.22 * U;
+    const pivot = [cx, baseY - 0.2 * U];
+    const armLen = 0.78 * U, A = 0.4;
+    c.clearRect(0, 0, CW, CH);
+
+    let ang = 0, flash = 0, curLvl = 0;
+    if (Engine.playing && conductAnchor) {
+      const p = clamp((now - conductAnchor.time) * state.bpm / 60, 0, 1);
+      const side = swingCount % 2 ? -1 : 1;
+      ang = side * A * Math.cos(Math.PI * p);
+      flash = Math.max(0, 1 - (now - conductAnchor.time) / 0.22);
+      curLvl = state.levels[conductAnchor.beat % state.beats] || 0;
+    } else if (Engine.playing) {
+      const p = clamp(1 - (startTime - now) * state.bpm / 60, 0, 1);
+      // Lead-in: from rest, swing out to the same side where beat 1 lands, so the arm never jumps.
+      ang = A * (1 - Math.cos(Math.PI * p)) / 2;
+    }
+
+    // Body: a tapered case with a recessed face
+    c.fillStyle = colors.fg;
+    c.beginPath();
+    c.moveTo(cx - bw / 2, baseY); c.lineTo(cx - tw / 2, topY); c.lineTo(cx + tw / 2, topY); c.lineTo(cx + bw / 2, baseY);
+    c.closePath(); c.fill();
+    c.fillRect(cx - bw / 2 - 0.03 * U, baseY - 0.05 * U, bw + 0.06 * U, 0.05 * U);
+    const fBot = baseY - 0.1 * U, fTop = topY + 0.1 * U;
+    const fwAt = (y) => { const t = (fBot - y) / (fBot - fTop); return (0.32 * U) * (1 - t) + (0.13 * U) * t; };
+    c.fillStyle = colors.surface;
+    c.beginPath();
+    c.moveTo(cx - fwAt(fBot) / 2, fBot); c.lineTo(cx - fwAt(fTop) / 2, fTop); c.lineTo(cx + fwAt(fTop) / 2, fTop); c.lineTo(cx + fwAt(fBot) / 2, fBot);
+    c.closePath(); c.fill();
+
+    // Tempo scale down the middle of the face
+    const tPos = (b) => { const t = (Math.log(b) - Math.log(20)) / (Math.log(300) - Math.log(20)); return 0.78 * armLen - t * 0.62 * armLen; };
+    const fs = Math.round(clamp(U * 0.034, 9, 11));
+    c.font = `600 ${fs}px Inter, system-ui, sans-serif`; c.textBaseline = "middle";
+    c.strokeStyle = colors.line; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(cx, pivot[1] - tPos(208) + 0.03 * U); c.lineTo(cx, pivot[1] - tPos(40) - 0.03 * U); c.stroke();
+    MARKS.forEach((m, i) => {
+      const y = pivot[1] - tPos(m);
+      if (y < fTop + 6) return;
+      const left = i % 2 === 0;
+      c.strokeStyle = colors.idle;
+      c.beginPath(); c.moveTo(cx - 5, y); c.lineTo(cx + 5, y); c.stroke();
+      c.fillStyle = colors.muted; c.textAlign = left ? "right" : "left";
+      c.fillText(String(m), cx + (left ? -9 : 9), y);
+    });
+
+    // Beat lamp at the top
+    const lamp = [cx, topY + 0.05 * U];
+    c.fillStyle = colors.idle;
+    c.beginPath(); c.arc(lamp[0], lamp[1], 0.018 * U, 0, Math.PI * 2); c.fill();
+    if (flash > 0 && curLvl > 0) {
+      c.globalAlpha = flash;
+      c.fillStyle = curLvl === 3 ? colors.down : colors.beat;
+      c.beginPath(); c.arc(lamp[0], lamp[1], 0.018 * U + 0.012 * U * flash, 0, Math.PI * 2); c.fill();
+      c.globalAlpha = 1;
+    }
+
+    // Arm with sliding weight
+    const dx = Math.sin(ang), dy = -Math.cos(ang);
+    const at = (d) => [pivot[0] + dx * d, pivot[1] + dy * d];
+    const tip = at(armLen);
+    c.lineCap = "round";
+    c.strokeStyle = colors.surface; c.lineWidth = Math.max(5, 0.022 * U) + 3;
+    c.beginPath(); c.moveTo(pivot[0], pivot[1]); c.lineTo(tip[0], tip[1]); c.stroke();
+    c.strokeStyle = colors.baton; c.lineWidth = Math.max(4, 0.018 * U);
+    c.beginPath(); c.moveTo(pivot[0], pivot[1]); c.lineTo(tip[0], tip[1]); c.stroke();
+    const wd = tPos(state.bpm), w = at(wd), ww = 0.075 * U, wh = 0.06 * U;
+    c.save();
+    c.translate(w[0], w[1]); c.rotate(ang);
+    c.fillStyle = colors.surface;
+    c.beginPath(); c.moveTo(-ww / 2 - 2, wh / 2 + 2); c.lineTo(-ww / 3 - 2, -wh / 2 - 2); c.lineTo(ww / 3 + 2, -wh / 2 - 2); c.lineTo(ww / 2 + 2, wh / 2 + 2); c.closePath(); c.fill();
+    c.fillStyle = colors.fg;
+    c.beginPath(); c.moveTo(-ww / 2, wh / 2); c.lineTo(-ww / 3, -wh / 2); c.lineTo(ww / 3, -wh / 2); c.lineTo(ww / 2, wh / 2); c.closePath(); c.fill();
+    c.restore();
+    c.fillStyle = colors.fg;
+    c.beginPath(); c.arc(pivot[0], pivot[1], 0.022 * U, 0, Math.PI * 2); c.fill();
+    c.fillStyle = colors.baton;
+    c.beginPath(); c.arc(pivot[0], pivot[1], 0.01 * U, 0, Math.PI * 2); c.fill();
+  }
+
+  function drawConductor(now) {
+    if (!CW) return;
+    if (state.dirMode === "metronome") { drawMetronome(now); return; }
+    const g = geo(), U = g.U;
+    const map = (pt) => [g.px + pt[0] * g.sx, g.py + pt[1] * g.sy];
+    const pts = patternPts(state.beats), n = pts.length;
+    c.clearRect(0, 0, CW, CH);
+
+    let hand, cur = -1, flash = 0;
+    if (Engine.playing && conductAnchor) {
+      const p = clamp((now - conductAnchor.time) * state.bpm / 60, 0, 1);
+      hand = patternPos(conductAnchor.beat, p, pts);
+      cur = conductAnchor.beat % n;
+      flash = Math.max(0, 1 - (now - conductAnchor.time) / 0.25);
+    } else if (Engine.playing) {
+      hand = patternPos(n - 1, clamp(1 - (startTime - now) * state.bpm / 60, 0, 1), pts); // Auftakt
+    } else {
+      hand = pts[n - 1];
+      armSide = null;
+    }
+
+    // Schlagfigur
+    if (state.showPattern) {
+      c.lineWidth = 2; c.strokeStyle = colors.line; c.lineCap = "round";
+      c.beginPath();
+      for (let b = 0; b < n; b++) {
+        for (let s = 0; s <= 28; s++) {
+          const q = map(patternPos(b, s / 28, pts));
+          if (b === 0 && s === 0) c.moveTo(q[0], q[1]); else c.lineTo(q[0], q[1]);
+        }
+      }
+      c.stroke();
+      const groups = new Map();
+      pts.forEach((pt, b) => { const k = pt.join(); if (!groups.has(k)) groups.set(k, { pt, beats: [] }); groups.get(k).beats.push(b); });
+      const fs = Math.round(clamp(U * 0.05, 11, 14));
+      c.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+      c.textBaseline = "middle"; c.textAlign = "left";
+      groups.forEach(({ pt, beats }) => {
+        const q = map(pt);
+        c.fillStyle = beats.includes(cur) ? colors.accent : colors.idle;
+        c.beginPath(); c.arc(q[0], q[1], 3.5, 0, Math.PI * 2); c.fill();
+        const parts = beats.map((b) => String(b + 1));
+        const w = parts.reduce((acc, s) => acc + c.measureText(s).width, 0) + (parts.length - 1) * 6;
+        let x = pt[0] < -0.3 ? q[0] - 10 - w : pt[0] > 0.3 ? q[0] + 10 : q[0] - w / 2;
+        const y = pt[0] < -0.3 || pt[0] > 0.3 ? q[1] : q[1] - 14;
+        beats.forEach((b, i) => {
+          c.fillStyle = b === cur ? colors.accent : colors.muted;
+          c.fillText(parts[i], x, y);
+          x += c.measureText(parts[i]).width + 6;
+        });
+      });
+    }
+    if (flash > 0 && cur >= 0 && state.levels[cur] > 0) {
+      const q = map(pts[cur]);
+      c.globalAlpha = flash;
+      c.strokeStyle = state.levels[cur] === 3 ? colors.down : colors.beat;
+      c.lineWidth = cur === 0 ? 3.5 : 2.5;
+      c.beginPath(); c.arc(q[0], q[1], 6 + (cur === 0 ? 24 : 16) * (1 - flash), 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 1;
+    }
+
+    // Body follows a little: leans toward the hand, lifts on beat 1, settles on the others
+    const lean = 0.018 * U * hand[0];
+    const bob = cur === 0 ? -0.012 * U * flash : 0.005 * U * flash;
+    const cx = g.cx, shY = g.shY + bob;
+
+    // Figure from behind: tailcoat with split tails, collar, head
+    c.fillStyle = colors.fg;
+    c.beginPath();
+    c.moveTo(cx - 0.17 * U, CH);
+    c.lineTo(cx - 0.16 * U, shY + 0.06 * U);
+    c.quadraticCurveTo(cx - 0.16 * U, shY - 0.005 * U, cx - 0.09 * U, shY - 0.01 * U);
+    c.lineTo(cx + 0.09 * U, shY - 0.01 * U);
+    c.quadraticCurveTo(cx + 0.16 * U, shY - 0.005 * U, cx + 0.16 * U, shY + 0.06 * U);
+    c.lineTo(cx + 0.17 * U, CH);
+    c.lineTo(cx + 0.025 * U, CH);
+    c.lineTo(cx, CH - 0.07 * U);
+    c.lineTo(cx - 0.025 * U, CH);
+    c.closePath(); c.fill();
+    c.strokeStyle = colors.muted; c.globalAlpha = 0.5; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(cx, shY + 0.02 * U); c.lineTo(cx, CH - 0.07 * U); c.stroke();
+    c.globalAlpha = 1;
+    const hx = cx + lean;
+    c.fillRect(hx - 0.03 * U, shY - 0.07 * U, 0.06 * U, 0.075 * U);
+    c.fillStyle = colors.surface;
+    c.fillRect(hx - 0.036 * U, shY - 0.032 * U, 0.072 * U, 0.016 * U);
+    c.fillStyle = colors.fg;
+    c.beginPath(); c.arc(hx, shY - 0.13 * U, 0.075 * U, 0, Math.PI * 2); c.fill();
+
+    // Left arm hangs relaxed
+    const S2 = [cx - 0.13 * U, shY + 0.03 * U], E2 = [cx - 0.19 * U, shY + 0.17 * U], H2 = [cx - 0.2 * U, shY + 0.3 * U];
+    strokeOutlined(() => { c.moveTo(S2[0], S2[1]); c.lineTo(E2[0], E2[1]); c.lineTo(H2[0], H2[1]); }, 0.06 * U);
+
+    // Right arm: the baton tip follows the beat pattern. The hand only travels a small part of that path,
+    // the baton keeps its length, and the elbow hangs out to the side.
+    const tip = map(hand);
+    const C = map([0, -0.1]);
+    const Hdes = [cx + 0.28 * U + 0.3 * (tip[0] - C[0]), shY - 0.1 * U + 0.3 * (tip[1] - C[1])];
+    const Lb = 0.38 * U;
+    let ux = tip[0] - Hdes[0], uy = tip[1] - Hdes[1];
+    const ul = Math.hypot(ux, uy) || 1;
+    ux /= ul; uy /= ul;
+    const H = [tip[0] - ux * Lb, tip[1] - uy * Lb];
+    const S = [cx + 0.13 * U, shY + 0.02 * U];
+    const arm = ik(S, H, 0.19 * U, 0.19 * U, U);
+    strokeOutlined(() => { c.moveTo(S[0], S[1]); c.lineTo(arm.E[0], arm.E[1]); c.lineTo(H[0], H[1]); }, 0.06 * U);
+    c.fillStyle = colors.fg;
+    c.beginPath(); c.arc(H[0], H[1], 0.036 * U, 0, Math.PI * 2); c.fill();
+    strokeOutlined(() => { c.moveTo(H[0], H[1]); c.lineTo(tip[0], tip[1]); }, Math.max(3, 0.02 * U), colors.baton);
+    c.fillStyle = colors.baton;
+    c.beginPath(); c.arc(tip[0], tip[1], Math.max(3.5, 0.016 * U), 0, Math.PI * 2); c.fill();
+  }
+  function dirHits(hits) {
+    for (const h of hits) {
+      const ev = h.ev, t = beatEls[ev.beat];
+      if (ev.sub === 0) {
+        if (conductAnchor) swingCount++;
+        conductAnchor = { time: h.time, beat: ev.beat };
+        $("barNo").textContent = `Takt ${h.loop + 1}`;
+      }
+      if (!t) continue;
+      if (ev.sub === 0) {
+        if (litBeat) litBeat.classList.remove("on", "hit");
+        litBeat = t.btn; litBeat.classList.add("on");
+        void litBeat.offsetWidth; litBeat.classList.add("hit");
+      }
+      if (litDot) litDot.classList.remove("on");
+      litDot = t.dots[ev.sub] || null;
+      if (litDot) litDot.classList.add("on");
+    }
+  }
+
+  // ---------- Taktstrich: notation ----------
+  const scoreEl = $("score");
+  let halfEls = [], litHalf = null;
+  let L = null, itemEls = [], tickEls = [], phEl = null, litItem = null, litTick = null, lastRH = null;
+  let editing = false, restMode = false, dotMode = false, triMode = false;
+
+  // Item positions, triplet groups and beam groups (flagged notes within one beat or one triplet group).
+  function layout(R) {
+    const barT = R.sig * TPB;
+    let t = 0;
+    const items = R.items.map((it, i) => { const d = dur(it); const o = { it, i, t, d, bar: Math.floor(t / barT), tb: t % barT }; t += d; return o; });
+    const tgroups = [];
+    let g = null;
+    items.forEach((o) => {
+      if (!o.it.tri) { g = null; return; }
+      if (!g || g.bar !== o.bar) { g = { bar: o.bar, items: [], sum: 0, only16: true }; tgroups.push(g); }
+      g.items.push(o); g.sum += o.d; if (o.it.n !== 16) g.only16 = false; o.tg = g;
+      if ((g.only16 && g.sum % 6 === 0) || g.sum % 12 === 0) g = null;
+    });
+    const runs = [];
+    let run = null;
+    items.forEach((o) => {
+      if (o.it.r || o.it.n < 8) { run = null; return; }
+      const key = o.tg || `${o.bar}-${Math.floor(o.tb / TPB)}`;
+      if (run && run.key === key) run.items.push(o);
+      else { run = { key, items: [o] }; runs.push(run); }
+      o.run = run;
+    });
+    return { items, tgroups, runs, total: t, barT };
+  }
+
+  function noteSVG(it, x, y, o) {
+    let s = "";
+    if (!it.r) {
+      if (it.n === 1) {
+        s += `<ellipse class="gs go" cx="${x}" cy="${y}" rx="7.6" ry="5" stroke-width="2.6"/>`;
+      } else {
+        s += `<ellipse class="${it.n === 2 ? "gs go" : "gf"}" cx="${x}" cy="${y}" rx="6.6" ry="4.7" stroke-width="2" transform="rotate(-20 ${x} ${y})"/>`;
+        const sx = x + 5.9, top = o && o.stemTop != null ? o.stemTop : y - 31;
+        s += `<line class="gs" x1="${sx}" y1="${y - 1.5}" x2="${sx}" y2="${top}" stroke-width="1.7"/>`;
+        if (o && o.flags && it.n >= 8) {
+          for (let k = 0; k < (it.n === 16 ? 2 : 1); k++) {
+            const fy = top + k * 7;
+            s += `<path class="gf" d="M${sx - 0.8} ${fy} C${sx + 1} ${fy + 6} ${sx + 10} ${fy + 8} ${sx + 8} ${fy + 17} C${sx + 7.5} ${fy + 11} ${sx + 3} ${fy + 8.5} ${sx - 0.8} ${fy + 7} Z"/>`;
+          }
+        }
+      }
+      if (it.dot) s += `<circle class="gf" cx="${x + 11.5}" cy="${y - 2.5}" r="1.9"/>`;
+      return s;
+    }
+    if (it.n === 1) s += `<rect class="gf" x="${x - 7}" y="${y}" width="14" height="5.5"/>`;
+    else if (it.n === 2) s += `<rect class="gf" x="${x - 7}" y="${y - 5.5}" width="14" height="5.5"/>`;
+    else if (it.n === 4) s += `<path class="gs" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M${x - 3} ${y - 16} L${x + 4} ${y - 7} L${x - 3} ${y + 1} L${x + 4} ${y + 8} Q${x - 5} ${y + 6} ${x + 1} ${y + 15}"/>`;
+    else if (it.n === 8) s += `<circle class="gf" cx="${x - 1}" cy="${y - 8}" r="2.5"/><path class="gs" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M${x - 1} ${y - 6} Q${x + 2} ${y - 5} ${x + 4} ${y - 9} L${x - 1} ${y + 8}"/>`;
+    else s += `<circle class="gf" cx="${x}" cy="${y - 10}" r="2.4"/><circle class="gf" cx="${x - 2}" cy="${y - 3}" r="2.4"/><path class="gs" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M${x} ${y - 8} Q${x + 3} ${y - 7} ${x + 5} ${y - 11} L${x - 1} ${y + 10} M${x - 2} ${y - 1} Q${x + 1} ${y} ${x + 3.2} ${y - 4}"/>`;
+    if (it.dot) s += `<circle class="gf" cx="${x + 9}" cy="${y - 6}" r="1.9"/>`;
+    return s;
+  }
+  const beamRect = (x1, x2, y) => `<path class="gf" d="M${Math.min(x1, x2) - 0.85} ${y} H${Math.max(x1, x2) + 0.85} V${y + 4.5} H${Math.min(x1, x2) - 0.85} Z"/>`;
+  function beamSVG(run, xOf, y) {
+    const by = y - 33, xs = run.items.map((o) => xOf(o) + 5.9);
+    let s = beamRect(xs[0], xs[xs.length - 1], by);
+    run.items.forEach((o, k) => {
+      if (o.it.n !== 16) return;
+      const next = run.items[k + 1], prev = run.items[k - 1];
+      if (next && next.it.n === 16) s += beamRect(xs[k], xs[k + 1], by + 7.5);
+      else if (!(prev && prev.it.n === 16)) {
+        const dir = k === 0 ? 1 : -1, other = xs[k + dir];
+        const len = other != null ? Math.min(9, Math.abs(other - xs[k]) * 0.5) : 8;
+        s += beamRect(xs[k], xs[k] + dir * len, by + 7.5);
+      }
+    });
+    return s;
+  }
+  function tripletSVG(g, xOf, y) {
+    const xs = g.items.map(xOf), x1 = xs[0] - 7, x2 = xs[xs.length - 1] + 12, ty = y - 46, mid = (x1 + x2) / 2;
+    return `<path class="tb" d="M${x1} ${ty + 5} V${ty} H${mid - 7} M${mid + 7} ${ty} H${x2} V${ty + 5}"/><text class="tn" x="${mid}" y="${ty + 4}">3</text>`;
+  }
+
+  function posX(pos, P = L) {
+    let b = Math.floor(pos / P.sig + 1e-9);
+    b = clamp(b, 0, P.nb - 1);
+    const row = Math.floor(b / P.bpr), col = b % P.bpr;
+    return { x: P.left + col * P.bw + P.padL + (pos - b * P.sig) * P.slot, y: row * P.rowH };
+  }
+  // Builds the staff, bars and notes. Spacing grows with the smallest note value so sixteenths stay readable.
+  function notationSVG(R, opt) {
+    const sig = R.sig, lay = layout(R), barT = lay.barT;
+    const playBars = Math.max(1, Math.ceil(lay.total / barT));
+    const extra = !opt.mini && opt.editing && cur() && lay.total > 0 && lay.total % barT === 0 && lay.total < MAXB * barT;
+    let nb = playBars + (extra ? 1 : 0);
+    const left = opt.mini ? 6 : 30, padL = 18, padR = 14;
+    let minT = TPB;
+    lay.items.forEach((o) => { if (o.d < minT) minT = o.d; });
+    const beatPx = Math.max(opt.mini ? 28 : 34, (19 * TPB) / Math.max(2, minT));
+    const need = padL + padR + sig * beatPx;
+    let bpr, bw, W;
+    if (opt.mini) { nb = Math.min(nb, opt.maxBars || 2); bpr = nb; bw = need; W = left + nb * bw + 4; }
+    else { W = opt.W; bpr = clamp(Math.floor((W - left - 4) / need), 1, 4); bw = (W - left - 4) / bpr; }
+    const rowH = 96, staffY = 54, rows = Math.ceil(nb / bpr);
+    const P = { sig, nb, bpr, bw, left, padL, slot: (bw - padL - padR) / sig, rowH, staffY, playBars, barT, W, H: rows * rowH };
+    const at = (o) => posX(o.t / TPB, P);
+    let s = "";
+    for (let r = 0; r < rows; r++) {
+      const y = r * rowH + staffY, inRow = Math.min(bpr, nb - r * bpr);
+      s += `<line class="staff" x1="${left - (opt.mini ? 0 : 8)}" y1="${y}" x2="${left + inRow * bw}" y2="${y}"/>`;
+      for (let c = 1; c <= inRow; c++) {
+        const bi = r * bpr + c - 1, x = left + c * bw;
+        if (bi === playBars - 1) s += `<line class="bl" x1="${x - 6}" y1="${y - 16}" x2="${x - 6}" y2="${y + 16}"/><rect class="blk" x="${x - 3.5}" y="${y - 16}" width="3.5" height="32"/>`;
+        else s += `<line class="bl" x1="${x}" y1="${y - 16}" x2="${x}" y2="${y + 16}"/>`;
+      }
+      if (r === 0 && !opt.mini) s += `<text class="ts" x="${left - 17}" y="${y - 4}">${sig}</text><text class="ts" x="${left - 17}" y="${y + 16}">4</text>`;
+    }
+    if (!opt.mini) for (let k = 0; k < playBars * sig; k++) {
+      const p = posX(k, P); s += `<circle class="tick" cx="${p.x}" cy="${p.y + staffY + 32}" r="2.7"/>`;
+      if (state.eighthClick) { const q = posX(k + 0.5, P); s += `<circle class="htick" cx="${q.x}" cy="${q.y + staffY + 32}" r="1.7"/>`; }
+    }
+    const shown = (o) => o.bar < nb;
+    lay.items.forEach((o) => {
+      if (!shown(o)) return;
+      const p = at(o), y = p.y + staffY, beamed = o.run && o.run.items.length > 1;
+      s += `<g class="item">${noteSVG(o.it, p.x, y, { stemTop: beamed ? y - 33 : null, flags: !beamed })}</g>`;
+    });
+    lay.runs.forEach((run) => { if (run.items.length > 1 && shown(run.items[0])) s += beamSVG(run, (o) => at(o).x, at(run.items[0]).y + staffY); });
+    lay.tgroups.forEach((g) => { if (shown(g.items[0])) s += tripletSVG(g, (o) => at(o).x, at(g.items[0]).y + staffY); });
+    return { body: s, P, lay };
+  }
+  // One or two bars, whichever stays readable at card width.
+  function miniBars(R) {
+    const { P } = notationSVG(R, { mini: true, maxBars: 2 });
+    return P.nb > 1 && P.W > 400 ? 1 : P.nb;
+  }
+  function miniSVG(R, bars) {
+    const { body, P } = notationSVG(R, { mini: true, maxBars: bars || 2 });
+    return `<svg class="mini" viewBox="0 4 ${P.W} 76" preserveAspectRatio="xMinYMid meet" aria-hidden="true">${body}</svg>`;
+  }
+  function renderScore() {
+    const R = rh();
+    const W = Math.max(260, Math.floor(scoreEl.clientWidth));
+    const { body, P, lay } = notationSVG(R, { W, editing });
+    L = P;
+    let s = `<svg viewBox="0 0 ${W} ${P.H}" width="${W}" height="${P.H}" role="img" aria-label="Rhythmus mit ${P.playBars} Takten im ${P.sig}/4-Takt">` + body;
+    if (!cur()) s += `<text class="empty" x="${P.left + P.bw / 2}" y="${P.staffY - 30}">Noch kein Rhythmus – tippe auf „+ Neu“</text>`;
+    else if (!lay.items.length) s += `<text class="empty" x="${P.left + P.bw / 2}" y="${P.staffY - 30}">Noch leer – tippe auf Bearbeiten</text>`;
+    if (editing && cur() && lay.total < MAXB * P.barT) {
+      const p = posX(lay.total / TPB);
+      s += `<line class="caret" x1="${p.x - 10}" y1="${p.y + P.staffY - 24}" x2="${p.x - 10}" y2="${p.y + P.staffY + 24}"/>`;
+    }
+    s += `<line id="ph" class="ph" x1="0" y1="0" x2="0" y2="0" visibility="hidden"/></svg>`;
+    scoreEl.innerHTML = s;
+    itemEls = [...scoreEl.querySelectorAll(".item")];
+    tickEls = [...scoreEl.querySelectorAll(".tick")];
+    halfEls = [...scoreEl.querySelectorAll(".htick")];
+    litHalf = null;
+    phEl = scoreEl.querySelector("#ph");
+    litItem = litTick = null;
+  }
+  function updatePlayhead(now) {
+    if (!phEl) return;
+    if (!lastRH) { phEl.setAttribute("visibility", "hidden"); return; }
+    const len = L.playBars * L.sig;
+    const pos = Math.min(lastRH.ev.pos + (now - lastRH.time) * state.bpm / 60, len - 0.0001);
+    const p = posX(pos);
+    phEl.setAttribute("x1", p.x); phEl.setAttribute("x2", p.x);
+    phEl.setAttribute("y1", p.y + L.staffY - 30); phEl.setAttribute("y2", p.y + L.staffY + 38);
+    phEl.setAttribute("visibility", "visible");
+    const txt = `Takt ${Math.floor(pos / L.sig) + 1} von ${L.playBars}`;
+    if ($("taktStatus").textContent !== txt) $("taktStatus").textContent = txt;
+  }
+  function taktHits(hits) {
+    for (const h of hits) {
+      const ev = h.ev;
+      if (ev.intro) {
+        if (ev.kind === "sub" && !state.eighthClick) continue;
+        $("countBadge").hidden = false; $("countBadge").textContent = ev.kind === "sub" ? "und" : ev.beat + 1;
+        $("countBadge").classList.toggle("is-und", ev.kind === "sub");
+        $("taktStatus").textContent = "Einzählen"; continue;
+      }
+      $("countBadge").hidden = true;
+      lastRH = h;
+      if (ev.kind === "tick" || ev.kind === "sub") {
+        if (litTick) litTick.classList.remove("on");
+        if (litHalf) litHalf.classList.remove("on");
+        litTick = litHalf = null;
+        if (ev.kind === "tick") litTick = tickEls[ev.beat] || null;
+        else litHalf = halfEls[ev.beat] || null;
+        (litTick || litHalf || { classList: { add() {} } }).classList.add("on");
+      } else {
+        if (litItem) litItem.classList.remove("active");
+        litItem = itemEls[ev.item] || null;
+        if (litItem) litItem.classList.add("active");
+      }
+    }
+  }
+
+  // ---------- Taktstrich: editor ----------
+  const PAL = [1, 2, 4, 8, 16];
+  const PAL_LABEL = { 1: "Ganze", 2: "Halbe", 4: "Viertel", 8: "Achtel", 16: "16tel" };
+  function itemLabel(it) {
+    return `${it.dot ? "punktierte " : ""}${NOTE_NAMES[it.n]}${it.tri ? "-Triole" : ""} ${it.r ? "Pause" : "Note"}`;
+  }
+  function updatePalette() {
+    const R = rh(), barT = R.sig * TPB, tot = totalT(), rem = barT - (tot % barT), full = !cur() || tot >= MAXB * barT;
+    $("palette").innerHTML = PAL.map((n) => {
+      const it = { n, dot: dotMode ? 1 : 0, tri: triMode ? 1 : 0, r: restMode ? 1 : 0 };
+      const ok = validItem(it) && !full && dur(it) <= rem;
+      return `<button class="pal" data-n="${n}" ${ok ? "" : "disabled"} aria-label="${itemLabel(it)} einfügen">
+        <svg viewBox="-17 -52 36 74"><line class="staff" x1="-15" y1="0" x2="17" y2="0"/>${noteSVG(it, 0, 0, { flags: true })}${it.tri ? `<text class="tn" x="2" y="-40">3</text>` : ""}</svg>
+        <span>${PAL_LABEL[n]}</span></button>`;
+    }).join("");
+    $("undoBtn").disabled = !cur() || !R.items.length;
+    $("dotBtn").setAttribute("aria-pressed", String(dotMode));
+    $("triBtn").setAttribute("aria-pressed", String(triMode));
+  }
+  function rhythmChanged() {
+    const R = cur();
+    if (R) persist(R);
+    buildRhythm(); renderScore(); updatePalette(); renderLib();
+  }
+  $("palette").addEventListener("click", (e) => {
+    const b = e.target.closest(".pal"); if (!b || b.disabled) return;
+    const R = cur(); if (!R) return;
+    const it = { n: +b.dataset.n, dot: dotMode ? 1 : 0, tri: triMode ? 1 : 0, r: restMode ? 1 : 0 };
+    const barT = R.sig * TPB, tot = totalT();
+    if (!validItem(it) || dur(it) > barT - (tot % barT) || tot + dur(it) > MAXB * barT) return;
+    R.items.push(it);
+    rhythmChanged();
+  });
+  onSeg("modeSeg", (v) => { restMode = v === "rest"; setSeg("modeSeg", v); updatePalette(); });
+  $("dotBtn").addEventListener("click", () => { dotMode = !dotMode; if (dotMode) triMode = false; updatePalette(); });
+  $("triBtn").addEventListener("click", () => { triMode = !triMode; if (triMode) dotMode = false; updatePalette(); });
+  onSeg("sigSeg", (v) => {
+    const R = cur(); if (!R) return;
+    R.sig = +v; R.items = reflow(R.items, R.sig); setSeg("sigSeg", v); rhythmChanged();
+  });
+  $("undoBtn").addEventListener("click", () => { const R = cur(); if (!R) return; R.items.pop(); rhythmChanged(); });
+  let clearArmed = null;
+  $("clearBtn").addEventListener("click", () => {
+    const btn = $("clearBtn");
+    if (!clearArmed) {
+      btn.textContent = "Wirklich leeren?"; btn.classList.add("warn");
+      clearArmed = setTimeout(() => { clearArmed = null; btn.textContent = "Alles leeren"; btn.classList.remove("warn"); }, 3000);
+      return;
+    }
+    clearTimeout(clearArmed); clearArmed = null;
+    btn.textContent = "Alles leeren"; btn.classList.remove("warn");
+    const R = cur(); if (!R) return;
+    R.items = []; rhythmChanged();
+  });
+  $("editBtn").addEventListener("click", () => setEditing(!editing));
+
+  // ---------- Code format (for the AI round trip) ----------
+  const token = (it) => (it.r ? "P" : "") + it.n + (it.dot ? "." : "") + (it.tri ? "T" : "");
+  function toCode(R) {
+    const lay = layout(R), bars = [];
+    lay.items.forEach((o) => { (bars[o.bar] = bars[o.bar] || []).push(JSON.stringify(token(o.it))); });
+    const lines = bars.map((b) => "    [" + b.join(", ") + "]");
+    return `{\n  "name": ${JSON.stringify(R.name || "Rhythmus")},\n  "takt": "${R.sig}/4",\n  "takte": [\n${lines.join(",\n")}\n  ]\n}`;
+  }
+  function parseToken(tk) {
+    const m = String(tk).trim().toUpperCase().match(/^(P|R|-)?\s*(16|1|2|4|8)(\.)?(T|3)?$/);
+    if (!m) return null;
+    const it = { n: +m[2], dot: m[3] ? 1 : 0, tri: m[4] ? 1 : 0, r: m[1] ? 1 : 0 };
+    return validItem(it) ? it : null;
+  }
+  const fmtBeats = (t) => String(Math.round((t / TPB) * 100) / 100).replace(".", ",");
+  function parseCode(raw) {
+    let t = String(raw || "").trim();
+    if (!t) return null;
+    t = t.replace(/```[a-zA-Z]*/g, "").replace(/[“”„«»]/g, '"').replace(/[‘’]/g, "'");
+    const a = t.search(/[\[{]/), b = Math.max(t.lastIndexOf("}"), t.lastIndexOf("]"));
+    if (a < 0 || b < a) return { error: "Kein Code gefunden. Kopiere den Codeblock aus der Antwort der KI, er beginnt mit {." };
+    const js = t.slice(a, b + 1).replace(/,\s*([}\]])/g, "$1");
+    let data;
+    try { data = JSON.parse(js); }
+    catch (e) {
+      try { data = JSON.parse(js.replace(/'/g, '"')); }
+      catch (e2) { return { error: "Der Code ist unvollständig oder fehlerhaft. Bitte die KI, ihn noch einmal komplett in einem Codeblock auszugeben." }; }
+    }
+    const list = Array.isArray(data) ? data : data && Array.isArray(data.rhythmen) ? data.rhythmen : [data];
+    const rhythms = [], problems = [];
+    list.slice(0, 20).forEach((d, k) => {
+      const label = d && d.name ? `„${String(d.name).slice(0, 40)}“` : `Rhythmus ${k + 1}`;
+      if (!d || typeof d !== "object") { problems.push(`${label}: kein gültiger Eintrag.`); return; }
+      const m = String(d.takt || d.taktart || "4/4").match(/^\s*([234])\s*\/\s*4\s*$/);
+      if (!m) { problems.push(`${label}: Taktart „${d.takt}“ geht hier nicht, nur 2/4, 3/4 oder 4/4.`); return; }
+      const sig = +m[1], barT = sig * TPB;
+      let bars = d.takte || d.bars;
+      if (typeof bars === "string") bars = bars.split("|").filter((x) => x.trim());
+      if (!Array.isArray(bars) || !bars.length) { problems.push(`${label}: keine Takte gefunden.`); return; }
+      const items = [], warn = [];
+      let bad = false;
+      bars.slice(0, MAXB).forEach((bar, bi) => {
+        if (bad) return;
+        const toks = Array.isArray(bar) ? bar.map(String) : String(bar).trim().split(/[\s,]+/).filter(Boolean);
+        const its = [];
+        let sum = 0;
+        for (const tk of toks) {
+          const it = parseToken(tk);
+          if (!it) { problems.push(`${label}, Takt ${bi + 1}: „${tk}“ ist kein bekannter Notenwert.`); bad = true; return; }
+          its.push(it); sum += dur(it);
+        }
+        if (sum > barT) { problems.push(`${label}, Takt ${bi + 1}: zu lang, ${fmtBeats(sum)} statt ${sig} Schläge.`); bad = true; return; }
+        if (sum < barT) { warn.push(`Takt ${bi + 1} hatte ${fmtBeats(sum)} statt ${sig} Schläge und wurde mit Pausen aufgefüllt.`); its.push(...fillRests(barT - sum)); }
+        items.push(...its);
+      });
+      if (bad) return;
+      if (bars.length > MAXB) warn.push(`Nur die ersten ${MAXB} Takte wurden übernommen.`);
+      rhythms.push({ name: String(d.name || "KI-Rhythmus").slice(0, 40), sig, items, warn });
+    });
+    return { rhythms, problems };
+  }
+  const AI_PROMPT = `Du hilfst mir, Rhythmen für meine Übungs-App „Taktwerk“ zu erstellen. Die App spielt einen Rhythmus ab, während ein Strich über die Noten läuft.
+
+Ablauf:
+1. Frag mich zuerst, was ich üben möchte: Stil oder Lied, Taktart, Schwierigkeit, Anzahl Takte und welche Notenwerte vorkommen sollen. Stell höchstens drei Fragen auf einmal.
+2. Frag mich danach, wie der Rhythmus heißen soll. Schlag mir dazu zwei oder drei kurze, passende Namen vor (höchstens 40 Zeichen), ich kann einen davon nehmen oder einen eigenen nennen.
+3. Beschreib den Rhythmus danach kurz in Worten.
+4. Gib zum Schluss den Code aus, in genau diesem JSON-Format und in einem einzigen Codeblock:
+
+{
+  "name": "Kurzer Name",
+  "takt": "4/4",
+  "takte": [
+    ["4", "4", "8", "8", "4"],
+    ["8T", "8T", "8T", "4.", "8", "P4"]
+  ]
+}
+
+Regeln für den Code:
+- "name" ist der Name, den ich gewählt habe.
+- "takt" ist "2/4", "3/4" oder "4/4".
+- "takte" ist eine Liste von Takten. Jeder Takt ist eine Liste von Noten und Pausen in Spielreihenfolge.
+- Notenwerte: "1" Ganze, "2" Halbe, "4" Viertel, "8" Achtel, "16" Sechzehntel.
+- Ein Punkt dahinter heißt punktiert: "2.", "4.", "8.". Kein "1." und kein "16.".
+- Ein T dahinter heißt Triole: "2T", "4T", "8T", "16T". Triolen immer als vollständige Gruppe: drei "8T" ergeben eine Viertel, drei "4T" eine Halbe, drei "16T" eine Achtel.
+- Ein P davor heißt Pause: "P4", "P8", "P8.", "P8T".
+- Jeder Takt muss genau aufgehen. In Vierteln gezählt: "1" = 4, "2" = 2, "4" = 1, "8" = ½, "16" = ¼. Punktiert mal 1,5, Triole mal ⅔. Ein 4/4-Takt ergibt 4, ein 3/4-Takt 3, ein 2/4-Takt 2.
+- Höchstens 8 Takte pro Rhythmus.
+- Mehrere Rhythmen auf einmal: { "rhythmen": [ {…}, {…} ] }
+- Zähle jeden Takt nach, bevor du den Code ausgibst.
+
+Wenn ich dir später einen vorhandenen Code schicke, ändere ihn nach meinen Wünschen und gib ihn im selben Format zurück. Frag dann nur nach einem neuen Namen, wenn ich das möchte.`;
+
+  async function copyText(text, box, note, okMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      note.textContent = okMsg;
+    } catch (e) {
+      box.hidden = false; box.value = text; box.focus(); box.select();
+      try { box.setSelectionRange(0, text.length); } catch (e2) {}
+      note.textContent = "Der Text ist markiert. Kopiere ihn über das Menü deines Geräts.";
+    }
+  }
+
+  // ---------- Taktstrich: library UI ----------
+  function setLibNote(msg) {
+    const text = msg || "Auf diesem iPhone gespeichert. Leg ab und zu unter Einstellungen → Sicherung eine Kopie an.";
+    $("libNote").textContent = text;
+  }
+  const TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+  const PEN = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+  let confirmId = null;
+  function renderLib() {
+    const c0 = cur();
+    $("curName").textContent = c0 ? c0.name : "Kein Rhythmus";
+    const ul = $("libList");
+    ul.innerHTML = "";
+    if (!lib.length) {
+      const li = document.createElement("li");
+      li.className = "rc-empty";
+      li.textContent = "Noch keine Rhythmen. Lege oben einen neuen an oder lass dir einen von einer KI erstellen.";
+      ul.appendChild(li);
+    }
+    lib.forEach((r) => {
+      const li = document.createElement("li");
+      li.className = "rcard" + (r.id === curId ? " is-cur" : "");
+      li.dataset.id = r.id;
+      const tot = r.items.reduce((a, it) => a + dur(it), 0);
+      const bars = Math.max(1, Math.ceil(tot / (r.sig * TPB)));
+
+      const main = document.createElement("button");
+      main.className = "rc-main"; main.dataset.open = r.id;
+      main.setAttribute("aria-label", `„${r.name}“ öffnen`);
+      const nm = document.createElement("span"); nm.className = "rc-name"; nm.textContent = r.name;
+      const meta = document.createElement("span"); meta.className = "rc-meta";
+      meta.textContent = tot ? `${bars} ${bars === 1 ? "Takt" : "Takte"} · ${r.sig}/4-Takt` : `Noch leer · ${r.sig}/4-Takt`;
+      main.append(nm, meta);
+
+      const del = document.createElement("button");
+      del.className = "rc-del"; del.dataset.del = r.id; del.innerHTML = TRASH;
+      del.setAttribute("aria-label", `„${r.name}“ löschen`);
+      del.setAttribute("aria-expanded", String(confirmId === r.id));
+
+      const prev = document.createElement("div"); prev.className = "rc-prev"; prev.dataset.open = r.id;
+      if (tot) {
+        const shown = miniBars(r);
+        prev.innerHTML = miniSVG(r, shown);
+        if (bars > shown) { const more = document.createElement("span"); more.className = "rc-more"; more.textContent = `+${bars - shown}`; prev.appendChild(more); }
+      } else {
+        prev.classList.add("is-empty");
+        prev.textContent = "Tippe auf Bearbeiten, um Noten hinzuzufügen.";
+      }
+
+      const act = document.createElement("div"); act.className = "rc-actions";
+      const ed = document.createElement("button"); ed.className = "btn-sec"; ed.dataset.edit = r.id;
+      ed.innerHTML = PEN + "<span>Bearbeiten</span>";
+      act.appendChild(ed);
+
+      li.append(main, del, prev, act);
+      if (confirmId === r.id) {
+        const cf = document.createElement("div"); cf.className = "rc-confirm";
+        const p = document.createElement("p"); p.textContent = "Rhythmus löschen?";
+        const keep = document.createElement("button"); keep.className = "btn-sec"; keep.dataset.keep = "1"; keep.textContent = "Behalten";
+        const kill = document.createElement("button"); kill.className = "btn-sec danger"; kill.dataset.kill = r.id; kill.textContent = "Löschen";
+        cf.append(p, keep, kill); li.appendChild(cf);
+      }
+      ul.appendChild(li);
+    });
+    $("editBtn").disabled = !c0;
+    if (!c0 && editing) setEditing(false);
+    if (!c0 && tview === "play") setTView("list");
+  }
+  function syncEditorFields() {
+    renderCountChip(); renderEighthChip();
+    const R = cur();
+    if (document.activeElement !== $("rName")) $("rName").value = R ? R.name : "";
+    setSeg("sigSeg", rh().sig);
+    $("expBox").hidden = true; $("expNote").textContent = "Zum Ändern mit einer KI: Code kopieren und dort sagen, was anders werden soll.";
+  }
+  function selectRhythm(id) {
+    if (Engine.playing) stop();
+    curId = id; saveLocalLib();
+    buildRhythm(); renderScore(); updatePalette(); renderLib(); syncEditorFields();
+  }
+  function setEditing(on) {
+    editing = on;
+    $("editor").hidden = !on;
+    $("editBtn").setAttribute("aria-expanded", String(on));
+    $("editBtn").textContent = on ? "Fertig" : "Bearbeiten";
+    renderScore(); updatePalette(); syncEditorFields();
+  }
+
+  // Taktstrich has three screens: the rhythm list, the player (with editor) and the AI import.
+  let tview = "list";
+  function setTView(v) {
+    if (v === "play" && !cur()) v = "list";
+    if (Engine.playing && v !== "play") stop();
+    tview = v;
+    $("tvList").hidden = v !== "list";
+    $("tvPlay").hidden = v !== "play";
+    $("aiPanel").hidden = v !== "ai";
+    if (v !== "play" && editing) setEditing(false);
+    if (v !== "list" && confirmId) confirmId = null;
+    if (v === "list") renderLib();
+    if (v === "play") renderScore();
+    if (v === "ai") { $("aiPrompt").value = AI_PROMPT; renderAiResult(); }
+    updateDock();
+    window.scrollTo(0, 0);
+  }
+  function openRhythm(id, edit) {
+    selectRhythm(id);
+    setTView("play");
+    if (edit) setEditing(true);
+  }
+  function uniqueName(base) {
+    const names = new Set(lib.map((r) => r.name));
+    if (!names.has(base)) return base;
+    for (let i = 2; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`;
+  }
+  function addRhythm(name, sig, items) {
+    const r = cleanRhythm({ name: uniqueName(name), sig, items }, newId());
+    lib.push(r); sortLib(); persist(r);
+    return r;
+  }
+  $("libList").addEventListener("click", (e) => {
+    const kill = e.target.closest("[data-kill]");
+    if (kill) {
+      const id = kill.dataset.kill;
+      confirmId = null; removeRhythm(id);
+      buildRhythm(); renderScore(); updatePalette(); renderLib(); syncEditorFields();
+      return;
+    }
+    if (e.target.closest("[data-keep]")) { confirmId = null; renderLib(); return; }
+    const del = e.target.closest("[data-del]");
+    if (del) { confirmId = confirmId === del.dataset.del ? null : del.dataset.del; renderLib(); return; }
+    const ed = e.target.closest("[data-edit]");
+    if (ed) { confirmId = null; openRhythm(ed.dataset.edit, true); return; }
+    if (e.target.closest(".rc-confirm")) return;
+    const card = e.target.closest(".rcard");
+    if (card) { confirmId = null; openRhythm(card.dataset.id, false); }
+  });
+  // An open delete question closes with any tap outside it.
+  document.addEventListener("pointerdown", (e) => {
+    if (!confirmId) return;
+    if (e.target.closest(".rc-confirm") || e.target.closest(".rc-del")) return;
+    confirmId = null; renderLib();
+  }, true);
+  $("backBtn").addEventListener("click", () => setTView("list"));
+  $("newBtn").addEventListener("click", () => {
+    const r = addRhythm(`Rhythmus ${lib.length + 1}`, rh().sig, []);
+    openRhythm(r.id, true);
+    $("rName").focus(); $("rName").select();
+  });
+  let nameTimer = null;
+  $("rName").addEventListener("input", () => {
+    const R = cur(); if (!R) return;
+    R.name = $("rName").value.trim().slice(0, 40) || "Ohne Namen";
+    $("curName").textContent = R.name;
+    clearTimeout(nameTimer);
+    nameTimer = setTimeout(() => { persist(R); renderLib(); }, 600);
+  });
+  $("rName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("rName").blur(); });
+  $("rName").addEventListener("blur", () => { $("rName").value = cur() ? cur().name : ""; });
+  $("dupBtn").addEventListener("click", () => {
+    const R = cur(); if (!R) return;
+    const r = addRhythm(`${R.name} (Kopie)`.slice(0, 40), R.sig, R.items.map((it) => ({ ...it })));
+    selectRhythm(r.id);
+  });
+  let delArmed = null;
+  $("delBtn").addEventListener("click", () => {
+    const btn = $("delBtn"), R = cur(); if (!R) return;
+    if (!delArmed) {
+      btn.textContent = `„${R.name.slice(0, 18)}“ wirklich löschen?`; btn.classList.add("warn");
+      delArmed = setTimeout(() => { delArmed = null; btn.textContent = "Rhythmus löschen"; btn.classList.remove("warn"); }, 3000);
+      return;
+    }
+    clearTimeout(delArmed); delArmed = null;
+    btn.textContent = "Rhythmus löschen"; btn.classList.remove("warn");
+    if (Engine.playing) stop();
+    removeRhythm(R.id);
+    buildRhythm(); updatePalette(); syncEditorFields();
+    setTView("list");
+  });
+  $("expBtn").addEventListener("click", () => {
+    const R = cur(); if (!R) return;
+    copyText(toCode(R), $("expBox"), $("expNote"), "Code kopiert. Füge ihn in der KI ein und sag, was anders werden soll.");
+  });
+
+  // ---------- Taktstrich: AI panel ----------
+  let parsed = null;
+  function renderAiResult() {
+    const box = $("aiResult");
+    box.innerHTML = "";
+    parsed = parseCode($("aiCode").value);
+    $("aiCreate").hidden = true;
+    if (!parsed) return;
+    const msg = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; box.appendChild(p); };
+    if (parsed.error) { msg("msg-err", parsed.error); return; }
+    parsed.rhythms.forEach((r) => {
+      const card = document.createElement("div"); card.className = "ai-prev";
+      const top = document.createElement("div"); top.className = "lib-top";
+      const nm = document.createElement("span"); nm.className = "lib-name"; nm.textContent = r.name;
+      const bars = Math.max(1, Math.ceil(r.items.reduce((a, it) => a + dur(it), 0) / (r.sig * TPB)));
+      const meta = document.createElement("span"); meta.className = "lib-meta"; meta.textContent = `${bars} ${bars === 1 ? "Takt" : "Takte"} · ${r.sig}/4`;
+      top.append(nm, meta);
+      const prev = document.createElement("div"); prev.className = "lib-prev";
+      prev.innerHTML = miniSVG({ sig: r.sig, items: r.items });
+      card.append(top, prev);
+      r.warn.forEach((w) => { const p = document.createElement("p"); p.className = "msg-warn"; p.textContent = w; card.appendChild(p); });
+      box.appendChild(card);
+    });
+    parsed.problems.forEach((p) => msg("msg-err", p));
+    if (parsed.rhythms.length) {
+      $("aiCreate").hidden = false;
+      $("aiCreate").textContent = parsed.rhythms.length === 1 ? "Rhythmus anlegen" : `${parsed.rhythms.length} Rhythmen anlegen`;
+    } else if (!parsed.problems.length) msg("msg-err", "Im Code steht kein Rhythmus.");
+  }
+  let aiTimer = null;
+  $("aiCode").addEventListener("input", () => { clearTimeout(aiTimer); aiTimer = setTimeout(renderAiResult, 250); });
+  $("aiCopy").addEventListener("click", () => copyText(AI_PROMPT, $("aiPrompt"), $("aiCopied"), "Kopiert. Füge den Prompt in ChatGPT, Claude oder eine andere KI ein."));
+  $("aiCreate").addEventListener("click", () => {
+    if (!parsed || !parsed.rhythms || !parsed.rhythms.length) return;
+    let first = null;
+    parsed.rhythms.forEach((r) => { const n = addRhythm(r.name, r.sig, r.items); if (!first) first = n; });
+    $("aiCode").value = ""; parsed = null;
+    openRhythm(first.id, false);
+  });
+  $("aiOpen").addEventListener("click", () => setTView("ai"));
+  $("aiBack").addEventListener("click", () => setTView("list"));
+
+  // ---------- Taktstrich: sound on/off ----------
+  const SND_ON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+  const SND_OFF = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9.5l5 5M22 9.5l-5 5"/></svg>';
+  function renderSound() {
+    const on = state.taktSound, b = $("sndBtn");
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", on ? "Ton an, tippen zum Ausschalten" : "Ton aus, tippen zum Einschalten");
+    b.innerHTML = (on ? SND_ON : SND_OFF) + `<span>${on ? "Ton an" : "Ton aus"}</span>`;
+  }
+  $("sndBtn").addEventListener("click", () => {
+    state.taktSound = !state.taktSound; save(); renderSound();
+    if (Engine.playing && view === "taktstrich") Engine.setMuted(!state.taktSound);
+  });
+  renderSound();
+
+
+  // ---------- Sicherung (backup as JSON text) ----------
+  const BK_KEYS = ["bpm", "beats", "sub", "levels", "sound", "vol", "showPattern", "dirMode", "countIn", "beatAudible", "notesAudible", "taktSound", "eighthClick"];
+  function makeBackup() {
+    const settings = {};
+    BK_KEYS.forEach((k) => { settings[k] = state[k]; });
+    return {
+      app: "taktwerk", format: 1, erstellt: new Date().toISOString(),
+      einstellungen: settings, aktuell: curId,
+      rhythmen: lib.map((r) => ({ id: r.id, name: r.name, sig: r.sig, items: r.items.map((it) => ({ n: it.n, dot: it.dot, tri: it.tri, r: it.r })), created: r.created, updated: r.updated }))
+    };
+  }
+  function readBackup(raw) {
+    let t = String(raw || "").trim();
+    if (!t) return null;
+    t = t.replace(/```[a-zA-Z]*/g, "").replace(/[“”„«»]/g, '"');
+    const a = t.indexOf("{"), b = t.lastIndexOf("}");
+    if (a < 0 || b < a) return { error: "Das ist keine Sicherung. Sie beginnt mit { und endet mit }." };
+    let d;
+    try { d = JSON.parse(t.slice(a, b + 1)); } catch (e) { return { error: "Der Text ist unvollständig. Kopiere die Sicherung noch einmal ganz und füge sie neu ein." }; }
+    if (!d || d.app !== "taktwerk" || !Array.isArray(d.rhythmen)) return { error: "Das ist keine Taktwerk-Sicherung." };
+    const seen = new Set(), rhythms = [];
+    d.rhythmen.slice(0, 500).forEach((x) => {
+      if (!x || typeof x !== "object") return;
+      let id = typeof x.id === "string" && /^[A-Za-z0-9_-]{1,60}$/.test(x.id) && !seen.has(x.id) ? x.id : newId();
+      seen.add(id);
+      const r = cleanRhythm(x, id);
+      if (r) rhythms.push(r);
+    });
+    const settings = d.einstellungen && typeof d.einstellungen === "object" ? d.einstellungen : {};
+    return { rhythms, settings, cur: typeof d.aktuell === "string" ? d.aktuell : null, date: d.erstellt ? new Date(d.erstellt) : null };
+  }
+  function applySettings(o) {
+    const n = (v) => (typeof v === "number" ? v : NaN);
+    if (Number.isFinite(n(o.bpm))) state.bpm = clamp(Math.round(o.bpm), 20, 300);
+    if (Number.isFinite(n(o.beats))) state.beats = clamp(o.beats | 0, 1, 12);
+    if (Number.isFinite(n(o.sub))) state.sub = clamp(o.sub | 0, 1, 4);
+    if (Array.isArray(o.levels)) state.levels = o.levels.slice(0, 12);
+    if (["wood", "click", "beep"].includes(o.sound)) state.sound = o.sound;
+    if (Number.isFinite(n(o.vol))) state.vol = clamp(o.vol, 0, 100);
+    if (["conductor", "metronome"].includes(o.dirMode)) state.dirMode = o.dirMode;
+    ["showPattern", "countIn", "beatAudible", "notesAudible", "taktSound", "eighthClick"].forEach((k) => { if (typeof o[k] === "boolean") state[k] = o[k]; });
+    syncLevels();
+    save();
+  }
+  function restoreBackup(b) {
+    if (Engine.playing) stop();
+    applySettings(b.settings);
+    const keep = new Set(b.rhythms.map((r) => r.id));
+    const gone = lib.map((r) => r.id).filter((id) => !keep.has(id));
+    deletedIds = deletedIds.filter((id) => !keep.has(id)).concat(gone);
+    const now = Date.now();
+    lib = b.rhythms.map((r) => ({ ...r, unsynced: true, example: false, updated: now }));
+    sortLib();
+    curId = b.cur && lib.some((r) => r.id === b.cur) ? b.cur : lib.length ? lib[0].id : null;
+    saveLocalLib();
+    lib.forEach((r) => scheduleCloud(r.id));
+    gone.forEach(scheduleCloud);
+    // Show the restored state everywhere
+    $("vol").value = state.vol; Engine.setVolume(state.vol);
+    ["countIn", "beatAudible", "notesAudible", "showPattern"].forEach((k) => { $(k).checked = state[k]; });
+    setSeg("subSeg", state.sub); setSeg("soundSeg", state.sound);
+    metroBar = buildMetroBar(); renderBeats(); setBpm(state.bpm); applyDirMode();
+    buildRhythm(); renderLib(); syncEditorFields(); renderSound(); updatePalette(); updateDock();
+  }
+  let bkParsed = null;
+  function renderBkCheck() {
+    const box = $("bkCheck");
+    box.innerHTML = "";
+    $("bkConfirm").hidden = true;
+    bkParsed = readBackup($("bkText").value);
+    if (!bkParsed) return;
+    const p = document.createElement("p");
+    if (bkParsed.error) { p.className = "msg-err"; p.textContent = bkParsed.error; box.appendChild(p); bkParsed = null; return; }
+    const n = bkParsed.rhythms.length;
+    const when = bkParsed.date && !isNaN(bkParsed.date) ? ` vom ${bkParsed.date.toLocaleDateString("de-DE")}, ${bkParsed.date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr` : "";
+    p.className = "bk-ok"; p.textContent = `Sicherung${when} gefunden: ${n} ${n === 1 ? "Rhythmus" : "Rhythmen"} und deine Einstellungen.`;
+    box.appendChild(p);
+    const m = lib.length;
+    $("bkQuestion").textContent = m
+      ? (m === 1 ? "Dein Rhythmus hier wird durch die Sicherung ersetzt. Wiederherstellen?" : `Deine ${m} Rhythmen hier werden durch die Sicherung ersetzt. Wiederherstellen?`)
+      : "Sicherung wiederherstellen?";
+    $("bkConfirm").hidden = false;
+  }
+  $("bkCopy").addEventListener("click", () => {
+    const b = makeBackup(), n = b.rhythmen.length;
+    copyText(JSON.stringify(b, null, 1), $("bkOut"), $("bkNote"), `Kopiert: ${n} ${n === 1 ? "Rhythmus" : "Rhythmen"} und Einstellungen.`);
+  });
+  $("bkPaste").addEventListener("click", () => {
+    const open = $("bkIn").hidden;
+    $("bkIn").hidden = !open;
+    $("bkPaste").setAttribute("aria-expanded", String(open));
+    if (open) { $("bkText").focus(); renderBkCheck(); }
+  });
+  let bkTimer = null;
+  $("bkText").addEventListener("input", () => { clearTimeout(bkTimer); bkTimer = setTimeout(renderBkCheck, 250); });
+  $("bkCancel").addEventListener("click", () => {
+    $("bkText").value = ""; renderBkCheck(); $("bkIn").hidden = true; $("bkPaste").setAttribute("aria-expanded", "false");
+  });
+  $("bkRestore").addEventListener("click", () => {
+    if (!bkParsed) return;
+    const n = bkParsed.rhythms.length;
+    restoreBackup(bkParsed);
+    $("bkText").value = ""; bkParsed = null;
+    $("bkCheck").innerHTML = ""; $("bkConfirm").hidden = true; $("bkIn").hidden = true; $("bkPaste").setAttribute("aria-expanded", "false");
+    $("bkNote").textContent = `Wiederhergestellt: ${n} ${n === 1 ? "Rhythmus" : "Rhythmen"} und Einstellungen.`;
+  });
+
+  // ---------- Transport ----------
+  let wakeLock = null;
+  async function lockScreen() { try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { wakeLock = null; } }
+  function unlockScreen() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && Engine.playing && !Engine.paused) lockScreen(); });
+  // iOS freezes a home screen app in the background: timers stop and audio is cut. Hold playback cleanly there,
+  // so nothing drifts or bursts out on return; a tap on Start or Weiter carries on.
+  function holdForBackground() {
+    if (!Engine.playing) return;
+    if (view === "taktstrich") {
+      if (Engine.paused) return;
+      Engine.pause(); unlockScreen(); updateTransportT();
+      $("taktStatus").textContent = "Pausiert, App war im Hintergrund";
+    } else {
+      stop();
+      $("barNo").textContent = "Angehalten, App war im Hintergrund";
+    }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) holdForBackground(); });
+  window.addEventListener("pagehide", holdForBackground);
+
+  const ICON_PLAY = '<path d="M7 4.5v15l13-7.5z"/>', ICON_PAUSE = '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+  function updateTransportT() {
+    const on = Engine.playing, pa = Engine.paused;
+    const btn = $("pauseBtn");
+    btn.classList.toggle("is-playing", on && !pa);
+    $("pauseLabel").textContent = !on ? "Start" : pa ? "Weiter" : "Pause";
+    $("pauseIcon").innerHTML = on && !pa ? ICON_PAUSE : ICON_PLAY;
+    btn.setAttribute("aria-label", $("pauseLabel").textContent);
+    $("stopBtn").disabled = !on;
+    if (pa) $("taktStatus").textContent = "Pausiert";
+  }
+  function updatePlayBtn() {
+    updateTransportT();
+    const on = Engine.playing;
+    $("play").classList.toggle("is-playing", on);
+    $("play").setAttribute("aria-pressed", String(on));
+    $("playLabel").textContent = on ? "Stopp" : "Start";
+    $("playIcon").innerHTML = on ? '<rect x="6" y="6" width="12" height="12" rx="1.5"/>' : '<path d="M7 4.5v15l13-7.5z"/>';
+  }
+  function start() {
+    if (view === "einstellungen") return;
+    conductAnchor = null; lastRH = null; swingCount = 0;
+    if (view === "dirigent") {
+      startTime = Engine.start(metroSource, Math.min(60 / state.bpm, 1.5));
+      Engine.setMuted(false);
+    } else {
+      if (!cur() || tview !== "play") return;
+      buildRhythm(); countInActive = state.countIn;
+      Engine.start(rhythmSource, 0.1);
+      Engine.setMuted(!state.taktSound);
+    }
+    lockScreen(); updatePlayBtn();
+    requestAnimationFrame(frame);
+  }
+  function stop() {
+    Engine.stop(); unlockScreen(); updatePlayBtn();
+    conductAnchor = null; lastRH = null;
+    if (litBeat) litBeat.classList.remove("on", "hit");
+    if (litDot) litDot.classList.remove("on");
+    if (litItem) litItem.classList.remove("active");
+    if (litTick) litTick.classList.remove("on");
+    if (litHalf) litHalf.classList.remove("on");
+    litBeat = litDot = litItem = litTick = litHalf = null;
+    if (phEl) phEl.setAttribute("visibility", "hidden");
+    $("countBadge").hidden = true;
+    $("barNo").textContent = "Bereit";
+    $("taktStatus").textContent = "Bereit";
+    drawConductor(0);
+  }
+  function pauseResume() {
+    if (!Engine.playing) { start(); return; }
+    if (!Engine.paused) { Engine.pause(); unlockScreen(); updateTransportT(); return; }
+    const shift = Engine.resume();
+    if (lastRH) lastRH = { ...lastRH, time: lastRH.time + shift };
+    if (conductAnchor) conductAnchor = { ...conductAnchor, time: conductAnchor.time + shift };
+    lockScreen(); updateTransportT();
+    requestAnimationFrame(frame);
+  }
+  function restart() { if (Engine.playing) stop(); start(); }
+  function toggle() {
+    if (view === "taktstrich") { pauseResume(); return; }
+    if (Engine.playing) stop(); else start();
+  }
+  $("play").addEventListener("click", toggle);
+  $("pauseBtn").addEventListener("click", pauseResume);
+  $("restartBtn").addEventListener("click", restart);
+  $("stopBtn").addEventListener("click", () => { if (Engine.playing) stop(); });
+
+  function frame() {
+    if (!Engine.playing || Engine.paused) return;
+    const now = Engine.now(), hits = Engine.due();
+    if (view === "dirigent") { dirHits(hits); drawConductor(now); }
+    else { taktHits(hits); updatePlayhead(now); }
+    requestAnimationFrame(frame);
+  }
+
+  document.addEventListener("keydown", (e) => {
+    const tag = e.target.tagName;
+    if (tag === "INPUT" && e.target.type !== "range" && e.target.type !== "checkbox") return;
+    if (e.code === "Space" && tag !== "BUTTON" && tag !== "A") { e.preventDefault(); toggle(); return; }
+    if (tag === "INPUT") return;
+    if (e.key === "ArrowUp" || e.key === "ArrowRight") { e.preventDefault(); setBpm(state.bpm + (e.shiftKey ? 10 : 1)); }
+    if (e.key === "ArrowDown" || e.key === "ArrowLeft") { e.preventDefault(); setBpm(state.bpm - (e.shiftKey ? 10 : 1)); }
+  });
+
+  // ---------- Theme & resize ----------
+  readColors();
+  const redrawAll = () => { readColors(); if (!Engine.playing) drawConductor(0); };
+  try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawAll); } catch (e) {}
+  new MutationObserver(redrawAll).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+  let lastScoreW = 0;
+  new ResizeObserver(() => {
+    if (view === "dirigent") { sizeCanvas(); if (!Engine.playing) drawConductor(0); }
+    if (view === "taktstrich") {
+      const w = Math.floor(scoreEl.clientWidth);
+      if (w && w !== lastScoreW) { lastScoreW = w; renderScore(); }
+    }
+  }).observe(document.querySelector("main"));
+
+  // ---------- Init ----------
+  function applyDirMode() {
+    setSeg("dirModeSeg", state.dirMode);
+    $("patternRow").hidden = state.dirMode === "metronome";
+    $("conductor").setAttribute("aria-label", state.dirMode === "metronome" ? "Pendel-Metronom" : "Animierter Dirigent");
+    if (!Engine.playing) drawConductor(0);
+  }
+  onSeg("dirModeSeg", (v) => { state.dirMode = v; save(); applyDirMode(); });
+  applyDirMode();
+  setSeg("subSeg", state.sub);
+  setSeg("soundSeg", state.sound);
+  syncEditorFields();
+  renderLib();
+  setLibNote();
+  setSeg("modeSeg", "note");
+  renderBeats();
+  setBpm(state.bpm);
+  updatePalette();
+  showView(location.hash.slice(1));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (view === "taktstrich") renderScore(); });
+})();
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("./sw.js").catch(() => {}); });
+}
+</script>
+</body>
+</html>
