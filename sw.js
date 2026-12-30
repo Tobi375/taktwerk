@@ -1,7 +1,8 @@
 // Taktwerk service worker.
 // All apps on tobi375.github.io share one origin and one Cache Storage, so every cache name here starts with
 // "taktwerk-" and only those are ever deleted. Tagwerk's caches ("tagwerk-…") are never touched.
-const VERSION = "taktwerk-v1";
+const VERSION = "taktwerk-v2";
+const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(undefined), ms))]); // schwaches Netz blockiert nichts
 const CORE_CACHE = VERSION;
 const FONT_CACHE = "taktwerk-fonts-v1";
 const KEEP = [CORE_CACHE, FONT_CACHE];
@@ -55,7 +56,7 @@ self.addEventListener("fetch", (event) => {
 
   // Google Fonts: cache at runtime so the type also works offline after the first start.
   if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
-    event.respondWith(fromCacheThenUpdate(event, FONT_CACHE, req));
+    event.respondWith(withTimeout(fromCacheThenUpdate(event, FONT_CACHE, req), 2500).then((r) => r || Response.error()));
     return;
   }
 
